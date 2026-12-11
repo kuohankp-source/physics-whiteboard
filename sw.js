@@ -1,7 +1,7 @@
 // Service worker：快取程式主體，沒有網路也能開啟
 importScripts('version.js');
 const CACHE = 'wb-' + self.APP_VERSION;
-const SHELL = ['./', 'index.html', 'pwa.js', 'version.js', 'manifest.webmanifest',
+const SHELL = ['./', 'index.html', 'pwa.js', 'perf.js', 'version.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png',
   'pdfjs/pdf.min.js', 'pdfjs/pdf.worker.min.js'];
 
