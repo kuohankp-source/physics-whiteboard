@@ -1,0 +1,8 @@
+# 不要把上課檔、學生資料或金鑰放進這個公開的 repo
+*.ezwrite
+*.wbrec
+*.pdf
+*.p12
+*.jks
+*.keystore
+效能紀錄_*.csv
