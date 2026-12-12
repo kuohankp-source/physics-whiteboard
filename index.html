@@ -1111,6 +1111,7 @@ setInterval(()=>{const m=LS.get('maskIdle',5);if(m>0&&Date.now()-lastTouch>m*600
 function drawLocks(){ if(!pinOf()) return; for(const el of doc.pages[cur].children){ if(!isLocked(el)) continue; const b=bbox(el); if(!b) continue;
   const x=b[2]-34,y=b[1]+8; ctx.save(); ctx.fillStyle='rgba(200,200,200,.75)'; ctx.fillRect(x+4,y+11,20,15); ctx.strokeStyle='rgba(200,200,200,.75)'; ctx.lineWidth=3; ctx.beginPath(); ctx.arc(x+14,y+11,6,Math.PI,0); ctx.stroke(); ctx.restore(); } }
 // 數字鍵盤：每次打亂位置，固定出現在工具列正上方
+let pinClose=null;
 function askPin(title,{allowAll=false}={}){ return new Promise(res=>{
   const pad=$('pinpad'), dots=$('pinDots'); let v='';
   $('pinTitle').textContent=title; $('pinAllL').style.display=allowAll?'flex':'none'; $('pinAll').checked=false;
@@ -1119,7 +1120,10 @@ function askPin(title,{allowAll=false}={}){ return new Promise(res=>{
   const paint=()=>{dots.innerHTML=[0,1,2,3].map(i=>`<i class="${i<v.length?'f':''}"></i>`).join('');}; paint();
   const bar=$('mainbar').getBoundingClientRect(); pad.style.left=(bar.left+bar.width/2)+'px'; pad.style.display='block';
   pad.style.top=Math.max(8,bar.top-pad.offsetHeight-12)+'px';
-  const done=r=>{pad.style.display='none';res(r);};
+  const outside=e=>{ if(pad.contains(e.target)) return; if(e.target.id==='cv'){e.preventDefault();e.stopImmediatePropagation();} done(null); };
+  const done=r=>{ if(pinClose!==closeMe) return; pinClose=null; removeEventListener('pointerdown',outside,true); pad.style.display='none'; res(r); };
+  const closeMe=()=>done(null); if(pinClose) pinClose(); pinClose=closeMe;
+  setTimeout(()=>addEventListener('pointerdown',outside,true),0);
   $('pinKeys').querySelectorAll('button').forEach(b=>b.onclick=()=>{ if(b.dataset.f==='x') return done(null); if(b.dataset.f==='b'){v=v.slice(0,-1);return paint();}
     v+=b.dataset.d; paint(); if(v.length===4) setTimeout(()=>done({pin:v,all:$('pinAll').checked}),120); });
 });}
@@ -1297,6 +1301,7 @@ function calc(s){
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function closeModal(){$('modal').classList.remove('open');}
 function modal(html,btns){
+  if(typeof pinClose==='function') pinClose();
   $('mbox').innerHTML=html+'<div class="btns">'+btns.map((b,i)=>`<button data-i="${i}" class="${b[2]?'pri':''}">${b[0]}</button>`).join('')+'</div>';
   $('modal').classList.add('open');
   $('mbox').querySelectorAll('.btns button').forEach(b=>b.onclick=()=>{const f=btns[+b.dataset.i][1];const r=f?f():undefined;if(r!==false)closeModal();});
