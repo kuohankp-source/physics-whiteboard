@@ -103,6 +103,17 @@ body.hidebars #dot{display:block}
 #mediaLayer .mbar{position:absolute;top:-50px;right:0;display:flex;gap:6px}
 #mediaLayer.big .mbar{top:8px;right:8px;z-index:2}
 #mediaLayer .mbar button{font:inherit;font-size:15px;height:42px;padding:0 14px;border:0;border-radius:10px;background:#f4f4f0;color:#111;box-shadow:0 2px 8px rgba(0,0,0,.5)}
+#pinpad{position:fixed;z-index:45;display:none;background:#f4f4f0;color:#111;border-radius:16px;padding:12px;box-shadow:0 6px 28px rgba(0,0,0,.7);width:236px;transform:translateX(-50%)}
+#pinpad h4{margin:0 0 6px;font-size:15px;text-align:center}
+#pinpad .dots{display:flex;justify-content:center;gap:12px;margin:6px 0 10px}
+#pinpad .dots i{width:14px;height:14px;border-radius:50%;border:2px solid #555;display:block}
+#pinpad .dots i.f{background:#333}
+#pinpad .keys{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+#pinpad .keys button{font:inherit;font-size:24px;height:56px;border:0;border-radius:12px;background:#e2e2dc;color:#111}
+#pinpad .keys button.fn{font-size:15px}
+#pinpad label{display:flex;gap:6px;align-items:center;justify-content:center;font-size:14px;margin-top:8px}
+#pinpad.shake{animation:pinshake .35s}
+@keyframes pinshake{25%{margin-left:-10px}50%{margin-left:10px}75%{margin-left:-6px}}
 #recdot{position:absolute;top:10px;left:10px;z-index:8;background:rgba(198,40,40,.9);color:#fff;border-radius:16px;padding:4px 12px;font-size:15px;display:none}
 #replaybar{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);z-index:25;display:none;gap:8px;align-items:center;background:var(--bar);color:var(--ink);border-radius:30px;padding:6px 14px;width:min(900px,92vw)}
 #replaybar button{font:inherit;font-size:15px;height:44px;min-width:50px;border:0;border-radius:22px;background:#e0e0da}
@@ -138,6 +149,7 @@ input[type=file]{display:none}
   <button data-m="invert">選取的圖片反白（黑底白字）</button>
   <button data-m="lib">物理物體圖庫</button>
   <button data-m="mask">遮罩（蓋住答案）</button>
+  <button data-m="masklock">遮罩密碼與上鎖</button>
   <button data-m="paste" id="mPaste">貼上</button>
   <button data-m="links">網頁連結</button>
 </div>
@@ -161,6 +173,7 @@ input[type=file]{display:none}
   <button data-m="dock">工具列位置：下方</button>
   <button data-m="hide">收起工具列</button>
   <button data-m="fs">全螢幕</button>
+  <button data-m="exit">離開白板</button>
   <button data-m="diag">測試資訊</button>
 </div>
 
@@ -171,6 +184,8 @@ input[type=file]{display:none}
   <button class="col" data-i="0"><div class="sw"></div></button>
   <button class="col" data-i="1"><div class="sw"></div></button>
   <button class="col" data-i="2"><div class="sw"></div></button>
+  <button class="col" data-i="3"><div class="sw"></div></button>
+  <button class="col" data-i="4"><div class="sw"></div></button>
   <button data-tool="line" id="bLine" title="直線（連點兩下：樣式）"><svg viewBox="0 0 24 24" id="lineIcon"></svg></button>
   <button data-tool="shape" id="bShape" title="圖形（連點兩下：種類）"><svg viewBox="0 0 24 24" id="shapeIcon"></svg></button>
   <button data-tool="erase" id="bErase" title="橡皮擦（連點兩下：區域擦）"><svg viewBox="0 0 24 24" id="eraseIcon"></svg></button>
@@ -193,6 +208,11 @@ input[type=file]{display:none}
 </div>
 
 <!-- 彈出面板 -->
+<div class="pop sub" id="selPop" style="width:240px">
+  <button data-q="snap">截圖（拉一個矩形）</button>
+  <button data-q="paste">貼上</button>
+  <button data-q="sysPaste">貼上剪貼簿的圖片</button>
+</div>
 <div class="pop" id="colorPop">
   <h4>筆的顏色（連點兩下顏色＝換成剛才的常用色）</h4>
   <div class="grid6" id="palette"></div>
@@ -224,6 +244,7 @@ input[type=file]{display:none}
 <div id="modal"><div class="box" id="mbox"></div></div>
 <div id="msg"></div>
 <div id="mediaLayer"><div class="mbar"><button id="mBig">放大</button><button id="mClose">✕ 關閉</button></div><div class="mbody"></div></div>
+<div id="pinpad"><h4 id="pinTitle">輸入密碼</h4><div class="dots" id="pinDots"></div><div class="keys" id="pinKeys"></div><label id="pinAllL"><input type="checkbox" id="pinAll"> 這堂課全部遮罩都解鎖</label></div>
 <div id="recdot">● 記錄中 00:00</div>
 <div id="replaybar"><button id="rPlay">▶</button><input type="range" id="rpos" min="0" max="1000" value="0"><span id="rtime">0:00 / 0:00</span><button id="rSpeed">1x</button><button id="rClose">關閉</button></div>
 
@@ -237,8 +258,9 @@ const LS={get(k,d){try{const v=localStorage.getItem('wb_'+k);return v==null?d:JS
 
 // ================= 狀態 =================
 let doc, cur=0, tool='pen', prevTool='pen', sel=[], clip=[];
-let quick=LS.get('quick',['rgba(255,23,23,1.0)','rgba(255,241,118,1.0)','rgba(255,255,255,1.0)']);
-let penColor=LS.get('penColor',quick[2]), penWidth=LS.get('penWidth',3);
+let quick=LS.get('quick',['rgba(255,23,23,1.0)','rgba(255,241,118,1.0)','rgba(144,238,104,1.0)','rgba(255,152,0,1.0)','rgba(255,255,255,1.0)']);
+if(quick.length<5){ quick=quick.length===3?[quick[0],quick[1],'rgba(144,238,104,1.0)','rgba(255,152,0,1.0)',quick[2]]:[...quick,'rgba(144,238,104,1.0)','rgba(255,152,0,1.0)','rgba(255,255,255,1.0)'].slice(0,5); LS.set('quick',quick); }
+let penColor=LS.get('penColor','rgba(255,255,255,1.0)'), penWidth=LS.get('penWidth',3);
 let lineStyle=LS.get('lineStyle',{dash:false,arrow:0,width:3}), lineColor='rgba(255,255,255,1.0)';
 let shapeStyle=LS.get('shapeStyle',{kind:'circle',fill:false}), shapeColor='rgba(255,255,255,1.0)';
 let eraseMode='stroke';
@@ -333,7 +355,7 @@ async function openFile(file){
     const entries=await readZip(await file.arrayBuffer());
     if(rec) stopRec(true);
     doc=await docFromEntries(entries,file.name);
-    resetState(); dirty=false; diag.open=`${file.name}（${doc.pages.length} 頁）`;
+    resetState(); dirty=false; unsaved=false; diag.open=`${file.name}（${doc.pages.length} 頁）`;
     msg(`已開啟 ${file.name}，共 ${doc.pages.length} 頁`);
   }catch(err){msg('開檔失敗：'+err.message,5000);}
 }
@@ -412,7 +434,8 @@ function rotateEl(el,da,px,py){
 // ================= 修改（全部經過這裡：記錄＋上課記錄） =================
 const byId=(d,id)=>id?d.xml.querySelector(`[id="${id}"]`):null;
 const ser=el=>new XMLSerializer().serializeToString(el);
-function logOp(o){ if(rec&&!rp){o.t=Math.round(performance.now()-rec.t0); rec.ops.push(o);} dirty=true; }
+let unsaved=false, exiting=false;
+function logOp(o){ if(rec&&!rp){o.t=Math.round(performance.now()-rec.t0); rec.ops.push(o);} dirty=true; if(o.op!=='goto'&&!rp&&!window.__wbTest) unsaved=true; }
 function insEl(el,page,before,extra){ page.insertBefore(el,before&&before.parentNode===page?before:null); bbCache.delete(el); logOp(Object.assign({op:'add',page:page.getAttribute('id'),xml:ser(el),before:el.nextElementSibling?el.nextElementSibling.getAttribute('id'):null},extra||{})); }
 function delEl(el){ logOp({op:'del',id:el.getAttribute('id')}); el.remove(); }
 function setAttrs(el,o){ restoreAttrs(el,o); logOp({op:'attr',id:el.getAttribute('id'),a:o}); }
@@ -494,6 +517,7 @@ function draw(){
   ctx.setTransform(1,0,0,1,0,0); ctx.fillStyle=pg.getAttribute('fill')||'#000'; ctx.fillRect(0,0,1920,1080);
   ctx.setTransform(view.s,0,0,view.s,view.x,view.y);
   for(const el of pg.children) drawEl(ctx,el,doc);
+  drawLocks();
   const b=selBox();
   if(b){ctx.save();ctx.setLineDash([10,8]);ctx.strokeStyle='#4ac8ff';ctx.lineWidth=2/view.s;ctx.strokeRect(b[0]-8,b[1]-8,b[2]-b[0]+16,b[3]-b[1]+16);ctx.setLineDash([]);
     const h=HANDLE/view.s; ctx.fillStyle='#4ac8ff'; ctx.fillRect(b[2]+8-h/2,b[3]+8-h/2,h,h);
@@ -565,6 +589,7 @@ cv.addEventListener('pointerdown',e=>{
   if(tool==='pen') act={kind:'pen',id:e.pointerId,pts:[p],t0:rec?Math.round(performance.now()-rec.t0):0};
   else if(tool==='line') act={kind:'line',id:e.pointerId,a:p,b:p};
   else if(tool==='shape') act={kind:'shape',id:e.pointerId,a:p,b:p};
+  else if(tool==='snap') act={kind:'snap',id:e.pointerId,a:p,b:p};
   else if(tool==='erase') act={kind:eraseMode==='area'?'area':'erase',id:e.pointerId,pts:[p],hit:new Set(),r:24};
   else {
     const b=selBox(), h=HANDLE/view.s;
@@ -592,6 +617,7 @@ cv.addEventListener('pointermove',e=>{
   const evs=e.getCoalescedEvents?e.getCoalescedEvents():[e];
   if(act.kind==='pen'){ctx.save();ctx.setTransform(view.s,0,0,view.s,view.x,view.y);ctx.strokeStyle=penColor;ctx.lineWidth=penWidth;ctx.lineCap='round';ctx.lineJoin='round';
     for(const ev of evs){const p=toBoard(ev),q=act.pts[act.pts.length-1];ctx.beginPath();ctx.moveTo(q[0],q[1]);ctx.lineTo(p[0],p[1]);ctx.stroke();act.pts.push(p);}ctx.restore();}
+  else if(act.kind==='snap'){act.b=toBoard(e);draw();const x0=Math.min(act.a[0],act.b[0]),y0=Math.min(act.a[1],act.b[1]);ctx.save();ctx.setTransform(view.s,0,0,view.s,view.x,view.y);ctx.fillStyle='rgba(74,200,255,.12)';ctx.fillRect(x0,y0,Math.abs(act.b[0]-act.a[0]),Math.abs(act.b[1]-act.a[1]));ctx.setLineDash([12,8]);ctx.strokeStyle='#4ac8ff';ctx.lineWidth=3/view.s;ctx.strokeRect(x0,y0,Math.abs(act.b[0]-act.a[0]),Math.abs(act.b[1]-act.a[1]));ctx.restore();}
   else if(act.kind==='line'||act.kind==='shape'){act.b=toBoard(e);draw();ctx.save();ctx.setTransform(view.s,0,0,view.s,view.x,view.y);
     const els=act.kind==='line'?lineEls(act.a[0],act.a[1],act.b[0],act.b[1],lineColor,lineStyle.width,lineStyle.dash,lineStyle.arrow):shapeEls(act.a[0],act.a[1],act.b[0],act.b[1],shapeStyle.kind,shapeColor,shapeStyle.fill);
     els.forEach(el=>drawEl(ctx,el,doc));ctx.restore();}
@@ -599,7 +625,7 @@ cv.addEventListener('pointermove',e=>{
   else if(act.kind==='erase'||act.kind==='palm'||act.kind==='area'){
     const seg=[act.pts[act.pts.length-1]]; for(const ev of evs){const p=toBoard(ev);act.pts.push(p);seg.push(p);}
     if(act.kind==='area') areaErase(seg,act);
-    else for(const el of doc.pages[cur].children){if(el.localName==='image'||isBox(el)||act.hit.has(el))continue;if(touches(el,seg,act.r))groupExpand([el]).forEach(x=>act.hit.add(x));}
+    else for(const el of doc.pages[cur].children){if(el.localName==='image'||isBox(el)||isLocked(el)||act.hit.has(el))continue;if(touches(el,seg,act.r))groupExpand([el]).forEach(x=>act.hit.add(x));}
     draw(); ctx.save();ctx.setTransform(view.s,0,0,view.s,view.x,view.y);
     for(const el of act.hit){if(!el.parentNode)continue;const b=bbox(el);ctx.strokeStyle='rgba(255,80,80,.9)';ctx.lineWidth=2;ctx.setLineDash([4,4]);ctx.strokeRect(b[0]-3,b[1]-3,b[2]-b[0]+6,b[3]-b[1]+6);}
     const l=act.pts[act.pts.length-1]; ctx.setLineDash([]);ctx.strokeStyle='rgba(255,255,255,.7)';ctx.lineWidth=2;ctx.beginPath();ctx.arc(l[0],l[1],act.r,0,7);ctx.stroke();ctx.restore();
@@ -615,7 +641,7 @@ cv.addEventListener('pointermove',e=>{
 function areaErase(seg,a){
   a.removed=a.removed||[]; a.added=a.added||[];
   for(const el of [...doc.pages[cur].children]){
-    if(el.localName==='image'||isBox(el)) continue;
+    if(el.localName==='image'||isBox(el)||isLocked(el)) continue;
     if(!touches(el,seg,a.r)) continue;
     if(el.localName!=='polyline'||el.getAttribute('groupid')){groupExpand([el]).forEach(x=>{if(x.parentNode){a.removed.push({el:x,before:x.nextElementSibling});x.remove();}});continue;}
     const P=pts(el), parts=[]; let curp=[];
@@ -634,8 +660,9 @@ function endPointer(e){
     if(a.pts.length===1) a.pts.push([a.pts[0][0]+.5,a.pts[0][1]]);
     const el=mk('polyline',{points:a.pts.map(p=>F(p[0])+','+F(p[1])).join(' '),'stroke-width':(+penWidth).toFixed(1),stroke:penColor});
     actAdd([el]); if(rec) rec.ops[rec.ops.length-1].t0=a.t0;
-  } else if(a.kind==='line'){ const els=lineEls(a.a[0],a.a[1],a.b[0],a.b[1],lineColor,lineStyle.width,lineStyle.dash,lineStyle.arrow); if(els.length) actAdd(els); draw(); }
-  else if(a.kind==='shape'){ const els=shapeEls(a.a[0],a.a[1],a.b[0],a.b[1],shapeStyle.kind,shapeColor,shapeStyle.fill); if(els.length) actAdd(els); draw(); }
+  } else if(a.kind==='line'){ const els=lineEls(a.a[0],a.a[1],a.b[0],a.b[1],lineColor,lineStyle.width,lineStyle.dash,lineStyle.arrow); if(els.length){ actAdd(els); penColor=lineColor; LS.set('penColor',penColor); setTool('pen'); } draw(); }
+  else if(a.kind==='shape'){ const els=shapeEls(a.a[0],a.a[1],a.b[0],a.b[1],shapeStyle.kind,shapeColor,shapeStyle.fill); if(els.length){ actAdd(els); setTool('select'); sel=groupExpand(els); } draw(); }
+  else if(a.kind==='snap'){ snapDone(a); }
   else if(a.kind==='erase'||a.kind==='palm'){ const list=[...a.hit].filter(x=>x.parentNode); if(list.length) actRemove(list); draw(); }
   else if(a.kind==='area'){
     const page=doc.pages[cur], rem=a.removed||[], add=a.added||[];
@@ -649,8 +676,9 @@ function endPointer(e){
     draw();
   }
   else if(a.kind==='lasso'){
+    if(a.pts.length<6&&tapMask(a.pts[0])) return;
     const P=a.pts, pb=pathBox(P), closed=P.length>5 && Math.hypot(P[0][0]-P[P.length-1][0],P[0][1]-P[P.length-1][1])<Math.max(80,0.35*Math.max(pb[2]-pb[0],pb[3]-pb[1]));
-    sel=groupExpand([...doc.pages[cur].children].filter(el=>{ if(touches(el,P,12)) return true;
+    sel=groupExpand([...doc.pages[cur].children].filter(el=>{ if(isLocked(el)) return false; if(touches(el,P,12)) return true;
       if(closed){const b=bbox(el);return b && inPoly((b[0]+b[2])/2,(b[1]+b[3])/2,P);} return false; }));
     draw();
   } else if(a.kind==='move'||a.kind==='scale'||a.kind==='rotate'){
@@ -700,7 +728,8 @@ function useColor(c){
 }
 let quickSlot=0;
 document.querySelectorAll('.col').forEach(b=>tapper(b,()=>useColor(quick[b.dataset.i]),()=>{quickSlot=+b.dataset.i;openPop('colorPop',b);}));
-document.querySelector('[data-tool=select]').onclick=()=>setTool('select');
+tapper(document.querySelector('[data-tool=select]'),()=>setTool('select'),()=>{setTool('select');openPop('selPop',document.querySelector('[data-tool=select]'));});
+$('selPop').querySelectorAll('button').forEach(b=>b.onclick=()=>{closePops();({snap:()=>{setTool('snap');msg('在白板上拉一個矩形截圖',2500);},paste:pasteClip,sysPaste:pasteSystem})[b.dataset.q]();});
 document.querySelector('[data-tool=pen]').onclick=()=>setTool('pen');
 tapper($('bLine'),()=>setTool('line'),()=>{setTool('line');openPop('linePop',$('bLine'));});
 tapper($('bShape'),()=>setTool('shape'),()=>{setTool('shape');openPop('shapePop',$('bShape'));});
@@ -721,7 +750,9 @@ addEventListener('keydown',e=>{
 // 圖示
 function lineIcon(){$('lineIcon').innerHTML=`<path d="M4 20L20 4" ${lineStyle.dash?'stroke-dasharray="3 3"':''}/>`+(lineStyle.arrow>=1?'<path d="M13 4h7v7"/>':'')+(lineStyle.arrow>=2?'<path d="M11 20H4v-7"/>':'');}
 const SHAPE_ICON={circle:'<circle cx="12" cy="12" r="8"/>',ellipse:'<ellipse cx="12" cy="12" rx="10" ry="6"/>',slope:'<path d="M3 19h18V6z"/>',rect:'<rect x="4" y="6" width="16" height="12"/>'};
-function shapeIcon(){$('shapeIcon').innerHTML=SHAPE_ICON[shapeStyle.kind].replace('/>',shapeStyle.fill?' fill="#1d1f1d"/>':'/>');}
+function shapeIcon(){ // 填滿時用斜線網底，避免看起來像顏色按鈕
+  const hatch='<defs><pattern id="shHatch" width="3.2" height="3.2" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="3.2" stroke="#1d1f1d" stroke-width="1.3"/></pattern></defs>';
+  $('shapeIcon').innerHTML=shapeStyle.fill?hatch+SHAPE_ICON[shapeStyle.kind].replace('/>',' fill="url(#shHatch)"/>'):SHAPE_ICON[shapeStyle.kind];}
 function eraseIcon(){$('eraseIcon').innerHTML='<path d="M8 20h12"/><path d="M4 15l9-9 6 6-7 7H8z"/>'+(eraseMode==='area'?'<circle cx="18" cy="18" r="4" stroke-dasharray="2 2"/>':'');}
 
 // ================= 彈出面板 =================
@@ -764,7 +795,7 @@ function selAction(k){
   if(!sel.length) return;
   const page=doc.pages[cur];
   if(k==='del'){actRemove(sel);sel=[];draw();}
-  else if(k==='copy'){clip=sel.map(el=>el.cloneNode(true));msg(`已複製 ${clip.length} 個物件，可在選單「貼上」`,1800);}
+  else if(k==='copy'){clip=sel.map(el=>el.cloneNode(true));msg(`已複製 ${clip.length} 個物件。連點兩下「選取」→ 貼上`,2200);}
   else if(k==='dup'){sel=cloneEls(sel,30);actAdd(sel);draw();}
   else if(k==='up'||k==='down'){
     const order=[...page.children], idx=sel.map(el=>order.indexOf(el)).sort((a,b)=>a-b);
@@ -860,12 +891,12 @@ const MENU={
   pdf:exportPdf,
   invert:()=>{const im=sel.filter(e=>e.localName==='image');if(!im.length)return msg('請先用「選取」選到圖片');invertImages(im);},
   lib:openLib,
-  mask:()=>{const el=mk('rect',{x:1100,y:200,width:600,height:260,'stroke-width':3,stroke:'rgba(160,160,160,1.0)',rotate:'0.0,1400,330',fill:'rgba(70,70,70,1.0)'});actAdd([el]);setTool('select');sel=[el];draw();msg('遮罩可以拖動、縮放，講到時移開或刪除',2500);},
-  paste:()=>{if(!clip.length)return;const els=cloneEls(clip,0);actAdd(els);setTool('select');sel=els;draw();},
+  mask:()=>{ensurePin();const el=mk('rect',{x:1100,y:200,width:600,height:260,'stroke-width':3,stroke:'rgba(160,160,160,1.0)',rotate:'0.0,1400,330',fill:'rgba(70,70,70,1.0)'});actAdd([el]);maskOpen.add(el);setTool('select');sel=[el];draw();msg('遮罩可以拖動、縮放，講到時移開或刪除',2500);},
+  paste:()=>pasteClip(),
   links:openLinks,
   addpage:()=>addPage(cur),
   bg:openBg,
-  clear:()=>{const els=[...doc.pages[cur].children].filter(e=>e.localName!=='image'&&!isBox(e));if(!els.length)return msg('這一頁沒有筆跡');actRemove(els);sel=[];draw();msg('已清除本頁筆跡（可復原）');},
+  clear:()=>{const els=[...doc.pages[cur].children].filter(e=>e.localName!=='image'&&!isBox(e)&&!isMask(e));if(!els.length)return msg('這一頁沒有筆跡');actRemove(els);sel=[];draw();msg('已清除本頁筆跡（可復原）');},
   timer:()=>openPanel('timerP'),
   calc:()=>openPanel('calcP'),
   rec:()=>rec&&!rec.silent?stopRec():startRec(true),
@@ -875,9 +906,22 @@ const MENU={
   hide:()=>document.body.classList.add('hidebars'),
   fs:ensureFS,
   pages:()=>openThumbs(),
-  new:()=>{modal('<h3>開新白板？</h3><p>目前的內容如果還沒存檔會不見。</p>',[['取消'],['開新白板',()=>{doc=blankDoc();resetState();dirty=false;},1]]);},
+  new:()=>{modal('<h3>開新白板？</h3><p>目前的內容如果還沒存檔會不見。</p>',[['取消'],['開新白板',()=>{doc=blankDoc();resetState();dirty=false;unsaved=false;},1]]);},
   diag:showDiag,
+  exit:exitApp,
+  masklock:maskSettings,
 };
+// ---------- 離開白板 ----------
+function exitApp(){
+  closePops();
+  if(rec&&!rec.silent) return msg('正在錄音記錄，請先停止錄音記錄再離開',3500);
+  const go=()=>{ exiting=true; idbDel('auto'); lockAll();
+    try{window.close();}catch(e){}
+    setTimeout(()=>{ exiting=false; const d=document; if(d.fullscreenElement||d.webkitFullscreenElement){(d.exitFullscreen||d.webkitExitFullscreen).call(d).catch?.(()=>{});}
+      modal('<h3>可以離開了</h3><p>這台裝置不允許網頁自己關閉。請按白板的<b>首頁鍵</b>離開。</p>',[['好']]); },500); };
+  if(!unsaved) return go();
+  modal('<h3>還沒存檔，要先存檔嗎？</h3><p>這次的修改還沒有存成 EZWrite 檔。</p>',[['取消'],['不存檔離開',()=>{setTimeout(go,0);}],['存檔後離開',()=>{(async()=>{if(await saveEz())go();})();},1]]);
+}
 function setDock(d){document.body.classList.remove('dock-left','dock-right');if(d)document.body.classList.add(d);LS.set('dock',d);document.querySelector('[data-m=dock]').textContent='工具列位置：'+({'':'下方','dock-left':'左側','dock-right':'右側'}[d]);}
 
 // ---------- 存檔／匯出 ----------
@@ -912,15 +956,16 @@ function ezBlob(){
     if(rec&&rec.silent&&n.startsWith(`customwb/rec/${rec.id}/`)) continue;
     list.push(en); }
   if(rec&&rec.silent&&rec.ops.length>1) list.push(...recFiles(rec));
-  const hasLinks=Object.values(doc.extra.links||{}).some(a=>a&&a.length)||Object.keys(media).length;
+  const hasLinks=Object.values(doc.extra.links||{}).some(a=>a&&a.length)||Object.keys(media).length||doc.extra.pin;
   if(hasLinks) list.push(stored('customwb/data.json',new TextEncoder().encode(JSON.stringify(doc.extra))));
   return writeZip(list);
 }
 async function saveEz(){
   if(window.__wbTest) return msg('壓力測試進行中，不能存檔（測試用的是副本）',3500);
   try{ const t0=performance.now(), eb=ezBlob(); window.__wbPerf&&__wbPerf.set('save',performance.now()-t0);
-    if(await deliver(eb,`${base()}_${stamp()}.ezwrite`,'EZWrite 檔',{'application/octet-stream':['.ezwrite']})){dirty=false;idbDel('auto');} }
+    if(await deliver(eb,`${base()}_${stamp()}.ezwrite`,'EZWrite 檔',{'application/octet-stream':['.ezwrite']})){dirty=false;unsaved=false;idbDel('auto');return true;} }
   catch(err){msg('存檔失敗：'+err.message,5000);}
+  return false;
 }
 async function exportPdf(){
   msg('正在產生 PDF…',30000);
@@ -1016,6 +1061,100 @@ $('mediaIn').onchange=async e=>{const f=e.target.files[0];e.target.value='';clos
     const el=imgEl(src,(1920-w)/2,(1080-h)/2-40,w,h); actAdd([el]); setTool('select'); sel=[el]; draw();
     msg(f.size>80e6?'已插入。影片很大，存檔會比較慢':'已插入。選取後按「▶ 播放」',3500);
   }catch(err){msg('插入失敗：'+err.message,4000);}};
+// ---------- 截圖／貼上 ----------
+function viewCenter(){return [(960-view.x)/view.s,(540-view.y)/view.s];}
+async function snapDone(a){
+  const x0=Math.max(0,Math.min(a.a[0],a.b[0])), y0=Math.max(0,Math.min(a.a[1],a.b[1])), x1=Math.min(1920,Math.max(a.a[0],a.b[0])), y1=Math.min(1080,Math.max(a.a[1],a.b[1]));
+  setTool('select'); draw();
+  if(x1-x0<8||y1-y0<8) return msg('範圍太小，沒有截圖',1800);
+  msg('截圖中…',5000); await new Promise(r=>setTimeout(r,30));
+  const K=2, full=document.createElement('canvas'); full.width=1920*K; full.height=1080*K; renderPage(full.getContext('2d'),doc,doc.pages[cur],K);
+  const c=document.createElement('canvas'); c.width=Math.round((x1-x0)*K); c.height=Math.round((y1-y0)*K);
+  c.getContext('2d').drawImage(full,x0*K,y0*K,c.width,c.height,0,0,c.width,c.height);
+  const blob=await new Promise(r=>c.toBlob(r,'image/png')); const u8=new Uint8Array(await blob.arrayBuffer());
+  clip={png:u8,w:x1-x0,h:y1-y0};
+  let sys=false; try{ if(navigator.clipboard&&window.ClipboardItem){ await navigator.clipboard.write([new ClipboardItem({'image/png':blob})]); sys=true; } }catch(e){}
+  msg(sys?'已截圖並複製到剪貼簿':'已截圖。連點兩下「選取」→ 貼上',2500);
+}
+async function insertPng(u8,w,h){
+  const src=await addPngEntry(u8); const [cx,cy]=viewCenter();
+  const el=imgEl(src,cx-w/2,cy-h/2,w,h); actAdd([el]); setTool('select'); sel=[el]; draw();
+}
+async function pasteClip(){
+  if(clip&&clip.png) return insertPng(clip.png,clip.w,clip.h);
+  if(!clip||!clip.length) return msg('還沒有複製或截圖的東西',2000);
+  const els=cloneEls(clip,0); actAdd(els); setTool('select'); sel=els; draw();
+}
+async function pasteSystem(){
+  try{
+    if(!navigator.clipboard||!navigator.clipboard.read) throw new Error('這個瀏覽器不支援讀取剪貼簿');
+    for(const it of await navigator.clipboard.read()){
+      const t=it.types.find(x=>/^image\//.test(x)); if(!t) continue;
+      const b=await it.getType(t); const im=new Image(); im.src=URL.createObjectURL(b); await im.decode();
+      let u8; if(t==='image/png') u8=new Uint8Array(await b.arrayBuffer()); else { const c=document.createElement('canvas'); c.width=im.naturalWidth; c.height=im.naturalHeight; c.getContext('2d').drawImage(im,0,0); u8=await canvasPng(c); }
+      const k=Math.min(1,1500/im.naturalWidth,900/im.naturalHeight); URL.revokeObjectURL(im.src);
+      return insertPng(u8,im.naturalWidth*k,im.naturalHeight*k);
+    }
+    msg('剪貼簿裡沒有圖片',2200);
+  }catch(err){ msg(err.name==='NotAllowedError'?'沒有允許讀取剪貼簿':'讀取剪貼簿失敗：'+err.message,3500); }
+}
+// ---------- 遮罩密碼 ----------
+const isMask=el=>el&&el.localName==='rect'&&/rgba\(\s*70\s*,\s*70\s*,\s*70/.test(el.getAttribute('fill')||'')&&/rgba\(\s*160\s*,\s*160\s*,\s*160/.test(el.getAttribute('stroke')||'');
+let maskOpen=new WeakSet(), maskAllOpen=false, lastTouch=Date.now();
+const pinOf=()=>(doc.extra&&doc.extra.pin)||null;
+const isLocked=el=>isMask(el)&&!!pinOf()&&!maskAllOpen&&!maskOpen.has(el);
+function pinHash(salt,pin){let h=2166136261>>>0;const s=salt+'|'+pin;for(let r=0;r<2000;r++)for(let i=0;i<s.length;i++){h^=s.charCodeAt(i)+r;h=Math.imul(h,16777619)>>>0;}return h.toString(16);}
+function lockAll(){maskOpen=new WeakSet();maskAllOpen=false;if(sel.some(isMask)){sel=sel.filter(e=>!isMask(e));}if(doc)draw();}
+document.addEventListener('pointerdown',()=>{lastTouch=Date.now();},{capture:true,passive:true});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')lockAll();});
+setInterval(()=>{const m=LS.get('maskIdle',5);if(m>0&&Date.now()-lastTouch>m*60000&&(maskAllOpen||sel.some(isMask)))lockAll();},15000);
+function drawLocks(){ if(!pinOf()) return; for(const el of doc.pages[cur].children){ if(!isLocked(el)) continue; const b=bbox(el); if(!b) continue;
+  const x=b[2]-34,y=b[1]+8; ctx.save(); ctx.fillStyle='rgba(200,200,200,.75)'; ctx.fillRect(x+4,y+11,20,15); ctx.strokeStyle='rgba(200,200,200,.75)'; ctx.lineWidth=3; ctx.beginPath(); ctx.arc(x+14,y+11,6,Math.PI,0); ctx.stroke(); ctx.restore(); } }
+// 數字鍵盤：每次打亂位置，固定出現在工具列正上方
+function askPin(title,{allowAll=false}={}){ return new Promise(res=>{
+  const pad=$('pinpad'), dots=$('pinDots'); let v='';
+  $('pinTitle').textContent=title; $('pinAllL').style.display=allowAll?'flex':'none'; $('pinAll').checked=false;
+  const digits=[...'0123456789'].sort(()=>Math.random()-.5);
+  $('pinKeys').innerHTML=digits.slice(0,9).map(d=>`<button data-d="${d}">${d}</button>`).join('')+`<button class="fn" data-f="x">取消</button><button data-d="${digits[9]}">${digits[9]}</button><button class="fn" data-f="b">⌫</button>`;
+  const paint=()=>{dots.innerHTML=[0,1,2,3].map(i=>`<i class="${i<v.length?'f':''}"></i>`).join('');}; paint();
+  const bar=$('mainbar').getBoundingClientRect(); pad.style.left=(bar.left+bar.width/2)+'px'; pad.style.display='block';
+  pad.style.top=Math.max(8,bar.top-pad.offsetHeight-12)+'px';
+  const done=r=>{pad.style.display='none';res(r);};
+  $('pinKeys').querySelectorAll('button').forEach(b=>b.onclick=()=>{ if(b.dataset.f==='x') return done(null); if(b.dataset.f==='b'){v=v.slice(0,-1);return paint();}
+    v+=b.dataset.d; paint(); if(v.length===4) setTimeout(()=>done({pin:v,all:$('pinAll').checked}),120); });
+});}
+function shakePad(){const p=$('pinpad');p.classList.remove('shake');void p.offsetWidth;p.classList.add('shake');}
+let pinFails=0, pinWait=0;
+async function checkPin(title,opt){
+  const P=pinOf(); if(!P) return {all:false};
+  if(Date.now()<pinWait){msg(`輸入錯誤太多次，請 ${Math.ceil((pinWait-Date.now())/1000)} 秒後再試`,2500);return null;}
+  for(let i=0;i<3;i++){ const r=await askPin(i?'密碼錯誤，請再輸入一次':title,opt); if(!r) return null;
+    if(pinHash(P.salt,r.pin)===P.hash){pinFails=0;return r;} if(++pinFails>=5){pinWait=Date.now()+30000;pinFails=0;msg('輸入錯誤太多次，30 秒後再試',3000);return null;} }
+  return null;
+}
+async function setNewPin(){
+  const a=await askPin('設定遮罩密碼（4 位數）'); if(!a) return false;
+  const b=await askPin('再輸入一次確認'); if(!b) return false;
+  if(a.pin!==b.pin){msg('兩次輸入不一樣，沒有設定',2500);return false;}
+  const salt=uuid().slice(0,8), P={salt,hash:pinHash(salt,a.pin)}; doc.extra.pin=P; LS.set('maskPin',P); dirty=true; unsaved=true; msg('已設定遮罩密碼',2000); draw(); return true;
+}
+function ensurePin(){ if(pinOf()) return; const dp=LS.get('maskPin',null); if(dp){doc.extra.pin=dp;return;} setTimeout(()=>{msg('先設定遮罩密碼',2000);setNewPin();},300); }
+function tapMask(p){
+  const el=[...doc.pages[cur].children].reverse().find(e=>isLocked(e)&&(b=>b&&p[0]>=b[0]&&p[0]<=b[2]&&p[1]>=b[1]&&p[1]<=b[3])(bbox(e)));
+  if(!el) return false;
+  (async()=>{ const r=await checkPin('輸入密碼打開遮罩',{allowAll:true}); if(!r) return; if(r.all) maskAllOpen=true; maskOpen.add(el); sel=[el]; draw(); msg(r.all?'這堂課的遮罩都已解鎖':'已解鎖，可以拖開或刪除',2000); })();
+  return true;
+}
+async function needPinFor(what){ if(!pinOf()&&!LS.get('maskPin',null)) return true; const P=pinOf(); if(!P){doc.extra.pin=LS.get('maskPin',null);} return !!(await checkPin('輸入密碼才能'+what)); }
+function maskSettings(){ closePops();
+  const has=!!pinOf(), idle=LS.get('maskIdle',5);
+  modal(`<h3>遮罩密碼與上鎖</h3><p>${has?'這個檔案已設定密碼。上鎖的遮罩不能選取、移動或擦除；用「選取」點一下遮罩，輸入密碼就能打開。':'還沒設定密碼。設定後，遮罩會自動上鎖。'}</p>
+    <p>閒置多久自動上鎖：<select id="mIdle" style="font:inherit;font-size:16px">${[[3,'3 分鐘'],[5,'5 分鐘'],[10,'10 分鐘'],[0,'不自動上鎖（離開 App 時才鎖）']].map(([v,t])=>`<option value="${v}" ${v==idle?'selected':''}>${t}</option>`).join('')}</select></p>`,
+    [['關閉',()=>{LS.set('maskIdle',+$('mIdle').value);}],
+     ...(has?[['立即鎖上全部',()=>{LS.set('maskIdle',+$('mIdle').value);lockAll();msg('遮罩已全部上鎖',1800);}],['解鎖全部',()=>{LS.set('maskIdle',+$('mIdle').value);setTimeout(async()=>{if(await checkPin('輸入密碼解鎖全部遮罩')){maskAllOpen=true;draw();msg('這堂課的遮罩都已解鎖',2000);}},0);}],
+       ['變更密碼',()=>{LS.set('maskIdle',+$('mIdle').value);setTimeout(async()=>{if(await checkPin('先輸入目前的密碼'))setNewPin();},0);}]]
+      :[['設定密碼',()=>{LS.set('maskIdle',+$('mIdle').value);setTimeout(setNewPin,0);},1]])]);
+}
 function invertImages(list){
   (async()=>{const items=[];
     for(const el of list){const im=doc.imgs.get(el.getAttribute('src'));if(!im)continue;
@@ -1231,13 +1370,15 @@ const sessLabel=id=>{const m=id.match(/^(\d{4})(\d\d)(\d\d)_(\d\d)(\d\d)/);retur
 function pickSession(items,cb){ if(items.length===1) return cb(items[0]);
   modal('<h3>要重播哪一段？</h3><p>每次開啟檔案或開新白板，會從那時開始記一段。</p>',[...items.slice(-6).reverse().map(it=>[it.label,()=>{setTimeout(()=>cb(it),0);}]),['取消']]); }
 async function sessionFrom(entries,id){const d=`customwb/rec/${id}/`;const ev=JSON.parse(new TextDecoder().decode(await entryData(entries.get(d+'events.json'))));return {ev,startXml:new TextDecoder().decode(await entryData(entries.get(d+'start.xml')))};}
-function replayCurrent(){
+async function replayCurrent(){
+  if(!(await needPinFor('重播上課過程'))) return;
   const items=sessionList(doc.entries).map(id=>({label:sessLabel(id),go:async()=>{const s=await sessionFrom(doc.entries,id);startReplay(s.startXml,doc.imgs,s.ev,null,doc.name);}}));
   if(rec&&rec.silent&&rec.ops.length>1){const r=rec;items.push({label:sessLabel(r.id)+'（這次）',go:()=>startReplay(r.startXml,doc.imgs,{ops:r.ops.slice(),duration:Math.round(performance.now()-r.t0)},null,doc.name)});}
   if(!items.length) return msg('這個檔案還沒有上課過程可以重播（寫幾筆之後再試）',3500);
   pickSession(items,it=>it.go());
 }
 $('recIn').onchange=async e=>{const f=e.target.files[0];e.target.value='';closePops();if(!f)return;
+  if(!(await needPinFor('重播上課過程'))) return;
   try{ msg('讀取上課記錄…',20000);
     const entries=await readZip(await f.arrayBuffer());
     if(!entries.get('events.json')){ const ids=sessionList(entries); if(!ids.length) return msg('這個檔案裡沒有上課記錄',3500);
@@ -1308,7 +1449,7 @@ async function checkRestore(){
     return; }
   const a=await idbGet('auto');
   if(a&&a.xml){ modal(`<h3>找到沒有存檔的內容</h3><p>${esc(a.name)}（${new Date(a.at).toLocaleString()} 自動暫存）。要恢復嗎？</p>`,[['不要',()=>{idbDel('auto');}],['恢復',()=>{(async()=>{const entries=new Map();for(const n of a.imgs){const u8=await idbGet('img:'+n);if(u8)entries.set(n,stored(n,u8));}
-      doc=await docFromEntries(entries,a.name,a.xml);doc.extra=a.extra||doc.extra;resetState();msg('已恢復，記得存檔');})();},1]]); }
+      doc=await docFromEntries(entries,a.name,a.xml);doc.extra=a.extra||doc.extra;resetState();unsaved=true;msg('已恢復，記得存檔');})();},1]]); }
 }
 
 // ================= 測試資訊 =================
@@ -1329,12 +1470,12 @@ setDock(LS.get('dock',''));
 lineIcon(); shapeIcon(); eraseIcon(); fillPen(); fillLine(); fillShape(); syncColors(); tShow(); draw();
 startRec(false);
 checkRestore();
-addEventListener('beforeunload',e=>{if(dirty||(rec&&!rec.silent)){e.preventDefault();e.returnValue='';}});
+addEventListener('beforeunload',e=>{if(exiting)return;if(dirty||(rec&&!rec.silent)){e.preventDefault();e.returnValue='';}});
 // 壓力測試：換成測試副本，結束後換回來（自動暫存、記錄都分開）
 let testStash=null;
 function testSwap(d){
-  if(d){ if(testStash) return; testStash={doc,cur,view,sel,hist:hist.splice(0),fut:fut.splice(0),rec,dirty}; rec=null; doc=d; window.__wbTest=true; resetState(); }
-  else { if(!testStash) return; const s=testStash; testStash=null; ({doc,cur,view,sel,rec,dirty}=s); hist.length=0; hist.push(...s.hist); fut.length=0; fut.push(...s.fut); window.__wbTest=false; draw(); }
+  if(d){ if(testStash) return; testStash={doc,cur,view,sel,hist:hist.splice(0),fut:fut.splice(0),rec,dirty,unsaved}; rec=null; doc=d; window.__wbTest=true; resetState(); }
+  else { if(!testStash) return; const s=testStash; testStash=null; ({doc,cur,view,sel,rec,dirty,unsaved}=s); hist.length=0; hist.push(...s.hist); fut.length=0; fut.push(...s.fut); window.__wbTest=false; draw(); }
 }
 async function cloneDoc(){ const z=await readZip(await ezBlob().arrayBuffer()); return docFromEntries(z,'測試副本.ezwrite'); }
 async function docFromFile(f){ return docFromEntries(await readZip(await f.arrayBuffer()),f.name); }
