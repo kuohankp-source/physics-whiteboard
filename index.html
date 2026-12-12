@@ -418,14 +418,16 @@ function delEl(el){ logOp({op:'del',id:el.getAttribute('id')}); el.remove(); }
 function setAttrs(el,o){ restoreAttrs(el,o); logOp({op:'attr',id:el.getAttribute('id'),a:o}); }
 function insPage(p,before){ doc.xml.documentElement.insertBefore(p,before&&before.parentNode?before:null); refreshPages(); logOp({op:'padd',xml:ser(p),before:p.nextElementSibling&&p.nextElementSibling.localName==='page'?p.nextElementSibling.getAttribute('id'):null}); }
 function delPage(p){ logOp({op:'pdel',id:p.getAttribute('id')}); p.remove(); refreshPages(); }
-function gotoPage(i){ window.__wbPerf&&__wbPerf.begin('page'); cur=Math.max(0,Math.min(doc.pages.length-1,i)); sel=[]; if(rec) logOp({op:'goto',id:doc.pages[cur].getAttribute('id')}); draw(); if(typeof refreshThumbSel==='function')refreshThumbSel(); }
+const pageViews=new WeakMap();
+function setCur(i){ if(doc.pages[cur]) pageViews.set(doc.pages[cur],view); cur=i; view=pageViews.get(doc.pages[cur])||{s:1,x:0,y:0}; }
+function gotoPage(i){ window.__wbPerf&&__wbPerf.begin('page'); setCur(Math.max(0,Math.min(doc.pages.length-1,i))); sel=[]; if(rec) logOp({op:'goto',id:doc.pages[cur].getAttribute('id')}); draw(); if(typeof refreshThumbSel==='function')refreshThumbSel(); }
 
 // ================= 歷史（復原／重做） =================
 const hist=[], fut=[];
 function pushAct(a){hist.push(a);fut.length=0;if(hist.length>300)hist.shift();}
 function undo(){window.__wbPerf&&__wbPerf.begin('undo');const a=hist.pop();if(!a)return msg('沒有可以復原的動作',1200);a.undo();fut.push(a);afterHist(a);}
 function redo(){const a=fut.pop();if(!a)return msg('沒有可以重做的動作',1200);a.redo();hist.push(a);afterHist(a);}
-function afterHist(a){sel=[];if(a.page){const i=doc.pages.indexOf(a.page);if(i>=0&&i!==cur){cur=i;if(rec)logOp({op:'goto',id:a.page.getAttribute('id')});}}draw();}
+function afterHist(a){sel=[];if(a.page){const i=doc.pages.indexOf(a.page);if(i>=0&&i!==cur){setCur(i);if(rec)logOp({op:'goto',id:a.page.getAttribute('id')});}}draw();}
 function actAdd(els,page){ page=page||doc.pages[cur]; const items=els.map(el=>({el,page,before:null}));
   items.forEach(it=>insEl(it.el,page,null));
   pushAct({page,undo(){[...items].reverse().forEach(it=>{if(it.el.parentNode)delEl(it.el);});},redo(){items.forEach(it=>insEl(it.el,page,null));}}); }
@@ -439,8 +441,38 @@ function actAttrs(items){ // items:[{el,before,after}] 已套用 after
 
 // ================= 繪製 =================
 function applyRotate(c,el){const r=el.getAttribute('rotate');if(!r)return false;const [a,cx,cy]=r.split(',').map(Number);if(!a)return false;c.save();c.translate(cx,cy);c.rotate(a*Math.PI/180);c.translate(-cx,-cy);return true;}
+// EZWrite 原生的影片、YouTube、連結卡片：畫封面
+const BOXES=new Set(['video','youtube','linkcard']);
+const isBox=el=>BOXES.has(el.localName);
+const posters=new Map();
+function poster(el,d){
+  const src=el.getAttribute('src'); if(!src) return null; const key=src;
+  if(posters.has(key)) return posters.get(key);
+  posters.set(key,null);
+  (async()=>{ try{ const en=d.entries&&d.entries.get(src); if(!en) return;
+    const v=document.createElement('video'); v.muted=true; v.playsInline=true; v.preload='auto';
+    const url=URL.createObjectURL(new Blob([await entryData(en)],{type:'video/mp4'})); v.src=url;
+    await new Promise((res,rej)=>{v.onloadeddata=res;v.onerror=()=>rej(new Error('x'));setTimeout(()=>rej(new Error('x')),10000);});
+    v.currentTime=Math.min(1,(v.duration||3)/3); await new Promise(res=>{v.onseeked=res;setTimeout(res,3000);});
+    const k=Math.min(1,960/(v.videoWidth||960)), c=document.createElement('canvas'); c.width=Math.round((v.videoWidth||960)*k); c.height=Math.round((v.videoHeight||540)*k);
+    c.getContext('2d').drawImage(v,0,0,c.width,c.height); URL.revokeObjectURL(url); posters.set(key,c); draw();
+  }catch(e){} })();
+  return null;
+}
+function drawBox(c,el,d){
+  const x=A(el,'x'),y=A(el,'y'),w=A(el,'width'),h=A(el,'height'),t=el.localName;
+  c.save(); c.fillStyle='#14181f'; c.fillRect(x,y,w,h);
+  let img=null; if(t==='video') img=poster(el,d); else { const th=el.getAttribute('thumbnail')||el.getAttribute('favicon'); if(th) img=d.imgs.get(th); }
+  if(img&&(img.width||img.naturalWidth)){ if(t==='linkcard'){const s=Math.min(h*.5,120);c.drawImage(img,x+20,y+(h-s)/2,s,s);} else { const iw=img.naturalWidth||img.width, ih=img.naturalHeight||img.height, k=Math.min(w/iw,h/ih); c.drawImage(img,x+(w-iw*k)/2,y+(h-ih*k)/2,iw*k,ih*k);} }
+  c.strokeStyle='#5b8def'; c.lineWidth=3; c.strokeRect(x,y,w,h);
+  if(t==='linkcard'){ const fs=Math.max(18,Math.min(36,h*.16)); c.fillStyle='#fff'; c.font=`bold ${fs}px "Microsoft JhengHei","Noto Sans TC",sans-serif`; const tx=x+Math.min(h*.5,120)+40;
+    c.fillText(el.getAttribute('title')||'網頁連結',tx,y+h/2-fs*.2,w-(tx-x)-16); c.fillStyle='#9ec1ff'; c.font=`${fs*.7}px sans-serif`; c.fillText(el.getAttribute('url')||'',tx,y+h/2+fs,w-(tx-x)-16); }
+  else { const r=Math.min(w,h)*.12; c.fillStyle='rgba(0,0,0,.55)'; c.beginPath(); c.arc(x+w/2,y+h/2,r,0,7); c.fill();
+    c.fillStyle='#fff'; c.beginPath(); c.moveTo(x+w/2-r*.35,y+h/2-r*.5); c.lineTo(x+w/2+r*.55,y+h/2); c.lineTo(x+w/2-r*.35,y+h/2+r*.5); c.closePath(); c.fill(); }
+  c.restore();
+}
 function drawEl(c,el,d){
-  const t=el.localName; c.lineCap='round';c.lineJoin='round';
+  const t=el.localName; if(BOXES.has(t)) return drawBox(c,el,d); c.lineCap='round';c.lineJoin='round';
   c.strokeStyle=el.getAttribute('stroke')||'#fff'; c.lineWidth=num(el.getAttribute('stroke-width'),3);
   const fill=el.getAttribute('fill'), r=(t!=='polyline'&&t!=='line')&&applyRotate(c,el);
   if(t==='image'){const im=d.imgs.get(el.getAttribute('src'));if(im&&im.complete&&im.naturalWidth)c.drawImage(im,A(el,'x'),A(el,'y'),A(el,'width'),A(el,'height'));}
@@ -474,7 +506,7 @@ function drawPath(P,style,w,dash){if(!P.length)return;ctx.save();ctx.strokeStyle
 function placeSelbar(){
   const sb=$('selbar'), b=selBox();
   if(!b||tool!=='select'){sb.style.display='none';return;}
-  sb.style.display='flex'; $('sPlay').style.display=sel.length===1&&mediaOf(sel[0])?'':'none'; $('sInvert').style.display=sel.some(e=>e.localName==='image')?'':'none';
+  sb.style.display='flex'; {const m=sel.length===1&&mediaOf(sel[0]);$('sPlay').style.display=m?'':'none';if(m)$('sPlay').textContent=m.kind==='link'?'開啟連結':'▶ 播放';} $('sInvert').style.display=sel.some(e=>e.localName==='image')?'':'none';
   const r=cv.getBoundingClientRect(), k=r.width/1920;
   const X=x=>r.left+(x*view.s+view.x)*k, Y=y=>r.top+(y*view.s+view.y)*k;
   let top=Y(b[3])+26, left=X(b[0]);
@@ -567,7 +599,7 @@ cv.addEventListener('pointermove',e=>{
   else if(act.kind==='erase'||act.kind==='palm'||act.kind==='area'){
     const seg=[act.pts[act.pts.length-1]]; for(const ev of evs){const p=toBoard(ev);act.pts.push(p);seg.push(p);}
     if(act.kind==='area') areaErase(seg,act);
-    else for(const el of doc.pages[cur].children){if(el.localName==='image'||act.hit.has(el))continue;if(touches(el,seg,act.r))groupExpand([el]).forEach(x=>act.hit.add(x));}
+    else for(const el of doc.pages[cur].children){if(el.localName==='image'||isBox(el)||act.hit.has(el))continue;if(touches(el,seg,act.r))groupExpand([el]).forEach(x=>act.hit.add(x));}
     draw(); ctx.save();ctx.setTransform(view.s,0,0,view.s,view.x,view.y);
     for(const el of act.hit){if(!el.parentNode)continue;const b=bbox(el);ctx.strokeStyle='rgba(255,80,80,.9)';ctx.lineWidth=2;ctx.setLineDash([4,4]);ctx.strokeRect(b[0]-3,b[1]-3,b[2]-b[0]+6,b[3]-b[1]+6);}
     const l=act.pts[act.pts.length-1]; ctx.setLineDash([]);ctx.strokeStyle='rgba(255,255,255,.7)';ctx.lineWidth=2;ctx.beginPath();ctx.arc(l[0],l[1],act.r,0,7);ctx.stroke();ctx.restore();
@@ -583,7 +615,7 @@ cv.addEventListener('pointermove',e=>{
 function areaErase(seg,a){
   a.removed=a.removed||[]; a.added=a.added||[];
   for(const el of [...doc.pages[cur].children]){
-    if(el.localName==='image') continue;
+    if(el.localName==='image'||isBox(el)) continue;
     if(!touches(el,seg,a.r)) continue;
     if(el.localName!=='polyline'||el.getAttribute('groupid')){groupExpand([el]).forEach(x=>{if(x.parentNode){a.removed.push({el:x,before:x.nextElementSibling});x.remove();}});continue;}
     const P=pts(el), parts=[]; let curp=[];
@@ -833,7 +865,7 @@ const MENU={
   links:openLinks,
   addpage:()=>addPage(cur),
   bg:openBg,
-  clear:()=>{const els=[...doc.pages[cur].children].filter(e=>e.localName!=='image');if(!els.length)return msg('這一頁沒有筆跡');actRemove(els);sel=[];draw();msg('已清除本頁筆跡（可復原）');},
+  clear:()=>{const els=[...doc.pages[cur].children].filter(e=>e.localName!=='image'&&!isBox(e));if(!els.length)return msg('這一頁沒有筆跡');actRemove(els);sel=[];draw();msg('已清除本頁筆跡（可復原）');},
   timer:()=>openPanel('timerP'),
   calc:()=>openPanel('calcP'),
   rec:()=>rec&&!rec.silent?stopRec():startRec(true),
@@ -869,6 +901,7 @@ async function deliver(blob,name,desc,accept){
 function ezBlob(){
   const xs="<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>"+new XMLSerializer().serializeToString(doc.xml.documentElement);
   const used=new Set([...doc.xml.getElementsByTagNameNS(NS,'image')].map(e=>e.getAttribute('src')));
+  for(const e of doc.xml.querySelectorAll('[favicon],[thumbnail]')) for(const k of ['favicon','thumbnail']) if(e.getAttribute(k)) used.add(e.getAttribute(k));
   const media=doc.extra.media||{}; for(const k of Object.keys(media)) if(!used.has(k)) delete media[k];
   const usedMedia=new Set(Object.values(media).map(m=>m.entry));
   const keep=new Set([...(doc.keepImgs||[])]); if(rec&&rec.silent) for(const n of recImgs(rec)) keep.add(n);
@@ -923,7 +956,11 @@ $('imgIn').onchange=async e=>{const f=e.target.files[0];e.target.value='';closeP
     const el=imgEl(src,40,30,w,h); actAdd([el]); setTool('select'); sel=[el]; draw();
   }catch(err){msg('圖片讀取失敗：'+err.message,4000);}};
 // ---------- 影片／HTML 動畫 ----------
-const mediaOf=el=>el&&el.localName==='image'&&doc&&doc.extra&&(doc.extra.media||{})[el.getAttribute('src')];
+const mediaOf=el=>{ if(!el) return null; const t=el.localName;
+  if(t==='video') return {kind:'video',entry:el.getAttribute('src'),mime:'video/mp4'};
+  if(t==='youtube'||t==='linkcard') return el.getAttribute('url')?{kind:'link',url:el.getAttribute('url')}:null;
+  return t==='image'&&doc&&doc.extra&&(doc.extra.media||{})[el.getAttribute('src')]; };
+function openUrl(u){ if(!/^https?:\/\//i.test(u)) u='https://'+u; window.open(u,'_blank','noopener'); }
 let mediaOpen=null;
 function placeMedia(){ if(!mediaOpen) return;
   if(!mediaOpen.el.parentNode||doc.pages[cur]!==mediaOpen.page||rp){closeMedia();return;}
@@ -933,7 +970,7 @@ function placeMedia(){ if(!mediaOpen) return;
   Object.assign(L.style,{left:X(b[0])+'px',top:Y(b[1])+'px',width:(X(b[2])-X(b[0]))+'px',height:(Y(b[3])-Y(b[1]))+'px'});
   L.querySelector('.mbar').style.top=Y(b[1])<56?'8px':'-50px';
 }
-async function playMedia(el){ const m=mediaOf(el); if(!m) return; closeMedia();
+async function playMedia(el){ const m=mediaOf(el); if(!m) return; if(m.kind==='link') return openUrl(m.url); closeMedia();
   const en=doc.entries.get(m.entry); if(!en) return msg('找不到這個影片的檔案',3000);
   const u8=await entryData(en); const body=document.querySelector('#mediaLayer .mbody'); body.innerHTML=''; let url='';
   if(m.kind==='html'){ const f=document.createElement('iframe'); f.setAttribute('sandbox','allow-scripts allow-forms allow-pointer-lock'); f.srcdoc=new TextDecoder().decode(u8); body.appendChild(f); }
