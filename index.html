@@ -67,6 +67,15 @@ body.hidebars #dot{display:block}
 .th .n{position:absolute;left:6px;top:6px;background:#3d63d8;color:#fff;min-width:22px;height:22px;line-height:22px;text-align:center;border-radius:11px;font-size:13px}
 .th .more{position:absolute;right:6px;top:6px;width:36px;height:36px;border-radius:50%;border:0;background:rgba(255,255,255,.92);font-size:20px;line-height:1}
 .th.drag{opacity:.35}
+.th .grip{position:absolute;left:4px;bottom:4px;width:44px;height:44px;border-radius:10px;border:0;background:rgba(255,255,255,.92);font-size:24px;line-height:1;color:#333;touch-action:none;cursor:grab}
+.th.picked{outline:3px solid #ff9800}
+.th.picked::after{content:'✓';position:absolute;right:48px;top:6px;width:30px;height:30px;line-height:30px;text-align:center;border-radius:50%;background:#ff9800;color:#fff;font-size:18px;font-weight:bold}
+#thumbs .msel{display:none;gap:8px;background:#fff3e0;margin:0 8px;border-radius:10px}
+#thumbs.picking .msel{display:flex}
+#thumbs .msel .cnt{background:#ff9800;color:#fff;min-width:30px;height:30px;line-height:30px;text-align:center;border-radius:15px;font-weight:bold;font-size:16px;padding:0 6px}
+#thumbs .head button.danger{background:#c62828;color:#fff}
+#thumbs .head button.on{background:var(--on);box-shadow:inset 0 0 0 2px var(--onb)}
+#thumbs .tip{font-size:12px;color:#777;padding:0 12px 4px}
 #thMenu{position:absolute;z-index:21;background:#fff;border-radius:12px;box-shadow:0 4px 18px rgba(0,0,0,.5);padding:6px;display:none}
 #thMenu.open{display:block}
 #thMenu button{display:block;width:100%;text-align:left;font:inherit;font-size:16px;border:0;background:none;padding:10px 14px;border-radius:8px;color:#111}
@@ -211,7 +220,6 @@ input[type=file]{display:none}
 <div class="pop sub" id="selPop" style="width:240px">
   <button data-q="snap">截圖（拉一個矩形）</button>
   <button data-q="paste">貼上</button>
-  <button data-q="sysPaste">貼上剪貼簿的圖片</button>
 </div>
 <div class="pop" id="colorPop">
   <h4>筆的顏色（連點兩下顏色＝換成剛才的常用色）</h4>
@@ -229,7 +237,7 @@ input[type=file]{display:none}
   <div class="row" id="sFill"></div>
 </div>
 
-<div id="thumbs"><div class="head"><span>按住縮圖再拖曳可排序</span><span style="display:flex;gap:6px"><button id="tAdd">＋頁</button><button id="tClose">✕</button></span></div><div id="tgrid"></div></div>
+<div id="thumbs"><div class="head"><span style="display:flex;gap:6px"><button id="tMulti">多選</button><button id="tAdd">＋頁</button></span><button id="tClose">✕</button></div><div class="head msel" id="tSelBar"><span class="cnt" id="tCnt">0</span><span style="flex:1">頁已選取</span><button id="tDelSel" class="danger">刪除</button><button id="tSelNone">取消</button></div><div class="tip" id="tTip">拖曳左下角 ⠿ 可排序；Shift＋點選可連續多選</div><div id="tgrid"></div></div>
 <div id="thMenu"><button data-a="blank">建立無筆跡副本</button><button data-a="copy">建立副本（含筆跡）</button><button data-a="del">刪除這一頁</button></div>
 
 <div class="panel" id="timerP"><div class="ph"><span>倒數計時</span><button data-x="timerP">✕</button></div>
@@ -450,7 +458,7 @@ const hist=[], fut=[];
 function pushAct(a){hist.push(a);fut.length=0;if(hist.length>300)hist.shift();}
 function undo(){window.__wbPerf&&__wbPerf.begin('undo');const a=hist.pop();if(!a)return msg('沒有可以復原的動作',1200);a.undo();fut.push(a);afterHist(a);}
 function redo(){const a=fut.pop();if(!a)return msg('沒有可以重做的動作',1200);a.redo();hist.push(a);afterHist(a);}
-function afterHist(a){sel=[];if(a.page){const i=doc.pages.indexOf(a.page);if(i>=0&&i!==cur){setCur(i);if(rec)logOp({op:'goto',id:a.page.getAttribute('id')});}}draw();}
+function afterHist(a){sel=[];if(a.page===null&&$('thumbs').classList.contains('open'))setTimeout(openThumbs,0);if(a.page){const i=doc.pages.indexOf(a.page);if(i>=0&&i!==cur){setCur(i);if(rec)logOp({op:'goto',id:a.page.getAttribute('id')});}}draw();}
 function actAdd(els,page){ page=page||doc.pages[cur]; const items=els.map(el=>({el,page,before:null}));
   items.forEach(it=>insEl(it.el,page,null));
   pushAct({page,undo(){[...items].reverse().forEach(it=>{if(it.el.parentNode)delEl(it.el);});},redo(){items.forEach(it=>insEl(it.el,page,null));}}); }
@@ -729,7 +737,7 @@ function useColor(c){
 let quickSlot=0;
 document.querySelectorAll('.col').forEach(b=>tapper(b,()=>useColor(quick[b.dataset.i]),()=>{quickSlot=+b.dataset.i;openPop('colorPop',b);}));
 tapper(document.querySelector('[data-tool=select]'),()=>setTool('select'),()=>{setTool('select');openPop('selPop',document.querySelector('[data-tool=select]'));});
-$('selPop').querySelectorAll('button').forEach(b=>b.onclick=()=>{closePops();({snap:()=>{setTool('snap');msg('在白板上拉一個矩形截圖',2500);},paste:pasteClip,sysPaste:pasteSystem})[b.dataset.q]();});
+$('selPop').querySelectorAll('button').forEach(b=>b.onclick=()=>{closePops();({snap:()=>{setTool('snap');msg('在白板上拉一個矩形截圖',2500);},paste:pasteClip})[b.dataset.q]();});
 document.querySelector('[data-tool=pen]').onclick=()=>setTool('pen');
 tapper($('bLine'),()=>setTool('line'),()=>{setTool('line');openPop('linePop',$('bLine'));});
 tapper($('bShape'),()=>setTool('shape'),()=>{setTool('shape');openPop('shapePop',$('bShape'));});
@@ -745,6 +753,7 @@ addEventListener('keydown',e=>{
   if(e.key==='PageDown'||e.key==='ArrowRight')$('next').click(); if(e.key==='PageUp'||e.key==='ArrowLeft')$('prev').click();
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();e.shiftKey?redo():undo();}
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='y'){e.preventDefault();redo();}
+  if((e.key==='Delete'||e.key==='Backspace')&&$('thumbs').classList.contains('open')&&picked.size){e.preventDefault();pagesDelete([...picked]);return;}
   if((e.key==='Delete'||e.key==='Backspace')&&sel.length)selAction('del');
 });
 // 圖示
@@ -795,7 +804,7 @@ function selAction(k){
   if(!sel.length) return;
   const page=doc.pages[cur];
   if(k==='del'){actRemove(sel);sel=[];draw();}
-  else if(k==='copy'){clip=sel.map(el=>el.cloneNode(true));msg(`已複製 ${clip.length} 個物件。連點兩下「選取」→ 貼上`,2200);}
+  else if(k==='copy'){clip=sel.map(el=>el.cloneNode(true));clipAt=Date.now();msg(`已複製 ${clip.length} 個物件。Ctrl+V 或連點兩下「選取」→ 貼上`,2200);}
   else if(k==='dup'){sel=cloneEls(sel,30);actAdd(sel);draw();}
   else if(k==='up'||k==='down'){
     const order=[...page.children], idx=sel.map(el=>order.indexOf(el)).sort((a,b)=>a-b);
@@ -818,13 +827,30 @@ $('selbar').querySelectorAll('button').forEach(b=>b.onclick=()=>selAction(b.data
 // ================= 頁面縮圖 =================
 function openThumbs(){
   const g=$('tgrid'); $('thumbs').classList.add('open'); $('thMenu').classList.remove('open');
-  g.innerHTML=doc.pages.map((p,i)=>`<div class="th${i===cur?' cur':''}" data-i="${i}"><canvas width="384" height="216"></canvas><span class="n">${i+1}</span><button class="more">⋮</button></div>`).join('');
+  g.innerHTML=doc.pages.map((p,i)=>`<div class="th${i===cur?' cur':''}" data-i="${i}"><canvas width="384" height="216"></canvas><span class="n">${i+1}</span><button class="more">⋮</button><button class="grip" title="拖曳排序">⠿</button></div>`).join('');
+  picked=new Set([...picked].filter(i=>i<doc.pages.length)); paintPicked();
   const cs=[...g.querySelectorAll('canvas')]; let i=0;
   (function step(){ const t=performance.now(); while(i<cs.length&&performance.now()-t<30){renderPage(cs[i].getContext('2d'),doc,doc.pages[i],384/1920);i++;} if(i<cs.length&&$('thumbs').classList.contains('open'))requestAnimationFrame(step); })();
   const c=g.querySelector('.th.cur'); if(c) c.scrollIntoView({block:'nearest'});
 }
+let picked=new Set(), pickAnchor=-1, pickMode=false;
+function paintPicked(){ document.querySelectorAll('#tgrid .th').forEach(t=>t.classList.toggle('picked',picked.has(+t.dataset.i)));
+  $('tCnt').textContent=picked.size; $('thumbs').classList.toggle('picking',picked.size>0); $('tMulti').classList.toggle('on',pickMode); }
+function clearPicked(){picked=new Set();pickAnchor=-1;pickMode=false;paintPicked();}
+function pagesDelete(idxs){
+  idxs=[...new Set(idxs)].filter(i=>i>=0&&i<doc.pages.length).sort((a,b)=>a-b); if(!idxs.length) return;
+  if(idxs.length>=doc.pages.length) return msg('至少要留一頁，不能全部刪除',2500);
+  const items=idxs.map(i=>{const p=doc.pages[i];return {p,before:p.nextElementSibling};});
+  items.forEach(it=>delPage(it.p));
+  pushAct({page:null,undo(){[...items].reverse().forEach(it=>insPage(it.p,it.before&&it.before.parentNode?it.before:null));},redo(){items.forEach(it=>{if(it.p.parentNode)delPage(it.p);});}});
+  gotoPage(Math.min(idxs[0],doc.pages.length-1)); clearPicked(); if($('thumbs').classList.contains('open')) openThumbs();
+  msg(`已刪除 ${items.length} 頁，按「復原」可以恢復`,3000);
+}
 function refreshThumbSel(){document.querySelectorAll('#tgrid .th').forEach(t=>t.classList.toggle('cur',+t.dataset.i===cur));}
-$('tClose').onclick=()=>{$('thumbs').classList.remove('open');$('thMenu').classList.remove('open');};
+$('tClose').onclick=()=>{$('thumbs').classList.remove('open');$('thMenu').classList.remove('open');clearPicked();};
+$('tMulti').onclick=()=>{pickMode=!pickMode;if(!pickMode)picked=new Set();paintPicked();msg(pickMode?'點縮圖來選取或取消選取':'已結束多選',1800);};
+$('tSelNone').onclick=clearPicked;
+$('tDelSel').onclick=()=>pagesDelete([...picked]);
 $('tAdd').onclick=()=>{addPage(doc.pages.length-1);openThumbs();};
 function addPage(afterIdx,pageEl){
   const p=pageEl||newPageEl(doc.xml,doc.pages[cur].getAttribute('fill')); const before=doc.pages[afterIdx+1]||null;
@@ -854,18 +880,27 @@ function pageMove(from,to){ // 移到 to 的前面（to=頁數 表示最後）
 (function(){
   const g=$('tgrid'), menu=$('thMenu'); let drag=null, menuFor=-1;
   g.addEventListener('click',e=>{const th=e.target.closest('.th');if(!th)return;const i=+th.dataset.i;
+    if(e.target.closest('.grip')) return;
     if(e.target.closest('.more')){e.stopPropagation();menuFor=i;menu.classList.add('open');const r=e.target.getBoundingClientRect();menu.style.left=Math.max(6,r.right-menu.offsetWidth-310)+'px';menu.style.top=Math.max(6,Math.min(innerHeight-menu.offsetHeight-6,r.top))+'px';return;}
     if(drag&&drag.moved) return;
-    menu.classList.remove('open'); gotoPage(i); refreshThumbSel();});
+    menu.classList.remove('open');
+    if(e.shiftKey&&pickAnchor>=0){ const [a,b]=[Math.min(pickAnchor,i),Math.max(pickAnchor,i)]; for(let k=a;k<=b;k++) picked.add(k); paintPicked(); return; }
+    if(e.shiftKey){ picked.add(cur); picked.add(i); const [a,b]=[Math.min(cur,i),Math.max(cur,i)]; for(let k=a;k<=b;k++) picked.add(k); pickAnchor=i; paintPicked(); return; }
+    if(e.ctrlKey||e.metaKey||pickMode){ picked.has(i)?picked.delete(i):picked.add(i); pickAnchor=i; paintPicked(); return; }
+    if(picked.size){ picked=new Set(); paintPicked(); }
+    pickAnchor=i; gotoPage(i); refreshThumbSel();});
   menu.addEventListener('click',e=>{const b=e.target.closest('button');if(!b||menuFor<0)return;menu.classList.remove('open');
     if(b.dataset.a==='blank')pageCopy(menuFor,true); else if(b.dataset.a==='copy')pageCopy(menuFor,false); else pageDelete(menuFor); openThumbs();});
   // 按住約 0.35 秒後拖曳排序；直接滑動是捲動列表
-  g.addEventListener('pointerdown',e=>{const th=e.target.closest('.th');if(!th||e.target.closest('button'))return;
-    drag={th,i:+th.dataset.i,x:e.clientX,y:e.clientY,moved:false,armed:false,to:null};
-    drag.timer=setTimeout(()=>{if(drag){drag.armed=true;th.classList.add('drag');try{g.setPointerCapture(e.pointerId);}catch(_){}}},350);});
+  // 拖曳排序：抓左下角 ⠿ 立刻拖；滑鼠可以直接拖縮圖；手指按住縮圖 0.35 秒也可以
+  g.addEventListener('pointerdown',e=>{const th=e.target.closest('.th');if(!th)return;
+    const grip=e.target.closest('.grip'); if(e.target.closest('button')&&!grip) return;
+    drag={th,i:+th.dataset.i,x:e.clientX,y:e.clientY,moved:false,armed:false,to:null,mouse:e.pointerType==='mouse'};
+    const arm=()=>{if(drag){drag.armed=true;th.classList.add('drag');try{g.setPointerCapture(e.pointerId);}catch(_){}}};
+    if(grip){e.preventDefault();arm();} else if(!drag.mouse) drag.timer=setTimeout(arm,350);});
   g.addEventListener('touchmove',e=>{if(drag&&drag.armed)e.preventDefault();},{passive:false});
   addEventListener('pointermove',e=>{if(!drag)return;
-    if(!drag.armed){if(Math.hypot(e.clientX-drag.x,e.clientY-drag.y)>10){clearTimeout(drag.timer);drag=null;}return;}
+    if(!drag.armed){if(Math.hypot(e.clientX-drag.x,e.clientY-drag.y)>8){clearTimeout(drag.timer);if(drag.mouse){drag.armed=true;drag.th.classList.add('drag');}else{drag=null;return;}}else return;}
     drag.moved=true; g.querySelectorAll('.drop-before,.drop-after').forEach(x=>x.classList.remove('drop-before','drop-after'));
     const gr=g.getBoundingClientRect(); if(e.clientY<gr.top+40)g.scrollTop-=12; if(e.clientY>gr.bottom-40)g.scrollTop+=12;
     let to=doc.pages.length; const ths=[...g.querySelectorAll('.th')];
@@ -877,7 +912,7 @@ function pageMove(from,to){ // 移到 to 的前面（to=頁數 表示最後）
 })();
 
 // ================= 選單 =================
-$('menuBtn').onclick=e=>{e.stopPropagation();const m=$('menu');if(m.classList.contains('open'))closePops();else{closePops();m.classList.add('open');$('mPaste').style.display=clip.length?'':'none';}};
+$('menuBtn').onclick=e=>{e.stopPropagation();const m=$('menu');if(m.classList.contains('open'))closePops();else{closePops();m.classList.add('open');$('mPaste').style.display='';}};
 document.querySelectorAll('#menu [data-g]').forEach(b=>b.onclick=e=>{e.stopPropagation();const sub=$('sub-'+b.dataset.g),was=sub.classList.contains('open');
   document.querySelectorAll('.pop.sub').forEach(x=>x.classList.remove('open'));document.querySelectorAll('#menu [data-g]').forEach(x=>x.classList.remove('on'));
   if(was)return; b.classList.add('on'); sub.classList.add('open');
@@ -1072,7 +1107,7 @@ async function snapDone(a){
   const c=document.createElement('canvas'); c.width=Math.round((x1-x0)*K); c.height=Math.round((y1-y0)*K);
   c.getContext('2d').drawImage(full,x0*K,y0*K,c.width,c.height,0,0,c.width,c.height);
   const blob=await new Promise(r=>c.toBlob(r,'image/png')); const u8=new Uint8Array(await blob.arrayBuffer());
-  clip={png:u8,w:x1-x0,h:y1-y0};
+  clip={png:u8,w:x1-x0,h:y1-y0}; clipAt=Date.now();
   let sys=false; try{ if(navigator.clipboard&&window.ClipboardItem){ await navigator.clipboard.write([new ClipboardItem({'image/png':blob})]); sys=true; } }catch(e){}
   msg(sys?'已截圖並複製到剪貼簿':'已截圖。連點兩下「選取」→ 貼上',2500);
 }
@@ -1080,23 +1115,47 @@ async function insertPng(u8,w,h){
   const src=await addPngEntry(u8); const [cx,cy]=viewCenter();
   const el=imgEl(src,cx-w/2,cy-h/2,w,h); actAdd([el]); setTool('select'); sel=[el]; draw();
 }
-async function pasteClip(){
+// 貼上：白板裡剛複製／截圖的優先；離開過白板（可能在別的 App 複製了）才去讀系統剪貼簿
+let clipAt=0, leftAt=0;
+addEventListener('blur',()=>{leftAt=Date.now();});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')leftAt=Date.now();});
+const hasClip=()=>!!(clip&&(clip.png||clip.length));
+function pasteInternal(){
   if(clip&&clip.png) return insertPng(clip.png,clip.w,clip.h);
   if(!clip||!clip.length) return msg('還沒有複製或截圖的東西',2000);
   const els=cloneEls(clip,0); actAdd(els); setTool('select'); sel=els; draw();
 }
-async function pasteSystem(){
+async function pasteClip(){
+  if(hasClip()&&clipAt>leftAt) return pasteInternal();
+  if(await pasteSystem(true)) return;
+  pasteInternal();
+}
+async function imageBlobInsert(b){
+  const t=b.type||'image/png', im=new Image(); im.src=URL.createObjectURL(b); await im.decode();
+  let u8; if(t==='image/png') u8=new Uint8Array(await b.arrayBuffer()); else { const c=document.createElement('canvas'); c.width=im.naturalWidth; c.height=im.naturalHeight; c.getContext('2d').drawImage(im,0,0); u8=await canvasPng(c); }
+  const k=Math.min(1,1500/im.naturalWidth,900/im.naturalHeight); URL.revokeObjectURL(im.src);
+  return insertPng(u8,im.naturalWidth*k,im.naturalHeight*k);
+}
+// 鍵盤 Ctrl+V（瀏覽器的貼上事件，不需要另外問權限）
+document.addEventListener('paste',e=>{
+  if(/INPUT|TEXTAREA/.test(e.target.tagName)) return;
+  e.preventDefault();
+  if(hasClip()&&clipAt>leftAt) return pasteInternal();
+  const it=[...(e.clipboardData?e.clipboardData.items:[])].find(x=>x.kind==='file'&&/^image\//.test(x.type));
+  if(it){ const f=it.getAsFile(); if(f) return imageBlobInsert(f).catch(err=>msg('貼上失敗：'+err.message,3000)); }
+  pasteInternal();
+});
+document.addEventListener('copy',e=>{ if(/INPUT|TEXTAREA/.test(e.target.tagName)||!sel.length) return; e.preventDefault(); selAction('copy'); });
+async function pasteSystem(quiet){
   try{
     if(!navigator.clipboard||!navigator.clipboard.read) throw new Error('這個瀏覽器不支援讀取剪貼簿');
     for(const it of await navigator.clipboard.read()){
       const t=it.types.find(x=>/^image\//.test(x)); if(!t) continue;
-      const b=await it.getType(t); const im=new Image(); im.src=URL.createObjectURL(b); await im.decode();
-      let u8; if(t==='image/png') u8=new Uint8Array(await b.arrayBuffer()); else { const c=document.createElement('canvas'); c.width=im.naturalWidth; c.height=im.naturalHeight; c.getContext('2d').drawImage(im,0,0); u8=await canvasPng(c); }
-      const k=Math.min(1,1500/im.naturalWidth,900/im.naturalHeight); URL.revokeObjectURL(im.src);
-      return insertPng(u8,im.naturalWidth*k,im.naturalHeight*k);
+      await imageBlobInsert(await it.getType(t)); return true;
     }
-    msg('剪貼簿裡沒有圖片',2200);
-  }catch(err){ msg(err.name==='NotAllowedError'?'沒有允許讀取剪貼簿':'讀取剪貼簿失敗：'+err.message,3500); }
+    if(!quiet) msg('剪貼簿裡沒有圖片',2200);
+  }catch(err){ if(!quiet) msg(err.name==='NotAllowedError'?'沒有允許讀取剪貼簿':'讀取剪貼簿失敗：'+err.message,3500); }
+  return false;
 }
 // ---------- 遮罩密碼 ----------
 const isMask=el=>el&&el.localName==='rect'&&/rgba\(\s*70\s*,\s*70\s*,\s*70/.test(el.getAttribute('fill')||'')&&/rgba\(\s*160\s*,\s*160\s*,\s*160/.test(el.getAttribute('stroke')||'');
@@ -1487,7 +1546,7 @@ async function docFromFile(f){ return docFromEntries(await readZip(await f.array
 function testImage(c){ return canvasPng(c).then(addPngEntry).then(src=>{const k=Math.min(1,600/c.width),w=c.width*k,h=c.height*k;const el=imgEl(src,200+Math.random()*900,100+Math.random()*500,w,h);actAdd([el]);return el;}); }
 window.__wbApi={clearHist(){hist.length=0;fut.length=0;},get version(){return self.APP_VERSION||'';},testSwap,cloneDoc,docFromFile,blankDoc,newPageEl:()=>newPageEl(doc.xml,'rgba(0,0,0,1.0)'),addPage,gotoPage,undo,setTool,testImage,draw,msg,modal,deliver,
   get tool(){return tool;}, setPen(c,w){penColor=c;penWidth=w;}, set eraseMode(m){eraseMode=m;}, setShape(k){shapeStyle.kind=k;}, get canvas(){return cv;}};
-window.__wb={get doc(){return doc;},get sel(){return sel;},get cur(){return cur;},hist,fut,calc,selBox,get rec(){return rec;}};
+window.__wb={get doc(){return doc;},get sel(){return sel;},get cur(){return cur;},hist,fut,calc,selBox,get rec(){return rec;},openThumbs,redo,undo,setSel(a){sel=a;draw();}};
 }
 </script>
 <script src="pwa.js"></script>
