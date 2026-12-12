@@ -15,6 +15,7 @@
 html,body{margin:0;height:100%;background:#000;color:#eee;font-family:"Microsoft JhengHei","Noto Sans TC",sans-serif;overflow:hidden;user-select:none;-webkit-user-select:none;touch-action:none}
 #stage{position:absolute;inset:0;display:flex;align-items:center;justify-content:center}
 canvas#cv{touch-action:none;display:block}
+canvas#hl{position:absolute;pointer-events:none;opacity:.35}
 .bar{position:absolute;display:flex;align-items:center;gap:4px;background:var(--bar);padding:5px 8px;border-radius:40px;z-index:5;color:var(--ink);box-shadow:0 2px 10px rgba(0,0,0,.4)}
 #mainbar{bottom:8px;left:50%;transform:translateX(-50%)}
 body.dock-left #mainbar{left:8px;top:50%;bottom:auto;transform:translateY(-50%);flex-direction:column;padding:8px 5px}
@@ -75,7 +76,8 @@ body.hidebars #dot{display:block}
 #thumbs .msel .cnt{background:#ff9800;color:#fff;min-width:30px;height:30px;line-height:30px;text-align:center;border-radius:15px;font-weight:bold;font-size:16px;padding:0 6px}
 #thumbs .head button.danger{background:#c62828;color:#fff}
 #thumbs .head button.on{background:var(--on);box-shadow:inset 0 0 0 2px var(--onb)}
-#thumbs .tip{font-size:12px;color:#777;padding:0 12px 4px}
+#thumbs .head button.ic{width:40px;padding:0;display:flex;align-items:center;justify-content:center}
+#thumbs .head button.ic svg{width:20px;height:20px;fill:#333;stroke:#333;stroke-width:2;stroke-linejoin:round}
 #thMenu{position:absolute;z-index:21;background:#fff;border-radius:12px;box-shadow:0 4px 18px rgba(0,0,0,.5);padding:6px;display:none}
 #thMenu.open{display:block}
 #thMenu button{display:block;width:100%;text-align:left;font:inherit;font-size:16px;border:0;background:none;padding:10px 14px;border-radius:8px;color:#111}
@@ -132,7 +134,7 @@ input[type=file]{display:none}
 </style>
 </head>
 <body>
-<div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="stage"><canvas id="cv" width="1920" height="1080"></canvas><canvas id="hl" width="1920" height="1080"></canvas></div>
 
 <!-- 選單 -->
 <div class="bar" id="menubar"><button id="menuBtn" title="選單"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button></div>
@@ -189,7 +191,7 @@ input[type=file]{display:none}
 <!-- 主工具列 -->
 <div class="bar" id="mainbar">
   <button data-tool="select" title="選取"><svg viewBox="0 0 24 24"><path d="M5 4c-2 4 0 9 5 10" stroke-dasharray="2 3"/><path d="M11 9l9 4-4 1.5L14.5 19z" fill="#1d1f1d"/></svg></button>
-  <button data-tool="pen" class="on" title="筆"><svg viewBox="0 0 24 24"><path d="M4 20l3-1 11-11-2-2L5 17z"/><path d="M14 6l2 2"/></svg></button>
+  <button data-tool="pen" class="on" title="筆（連點兩下：螢光筆）"><svg viewBox="0 0 24 24"><path d="M4 20l3-1 11-11-2-2L5 17z"/><path d="M14 6l2 2"/></svg></button>
   <button class="col" data-i="0"><div class="sw"></div></button>
   <button class="col" data-i="1"><div class="sw"></div></button>
   <button class="col" data-i="2"><div class="sw"></div></button>
@@ -237,7 +239,7 @@ input[type=file]{display:none}
   <div class="row" id="sFill"></div>
 </div>
 
-<div id="thumbs"><div class="head"><span style="display:flex;gap:6px"><button id="tMulti">多選</button><button id="tAdd">＋頁</button></span><button id="tClose">✕</button></div><div class="head msel" id="tSelBar"><span class="cnt" id="tCnt">0</span><span style="flex:1">頁已選取</span><button id="tDelSel" class="danger">刪除</button><button id="tSelNone">取消</button></div><div class="tip" id="tTip">拖曳左下角 ⠿ 可排序；Shift＋點選可連續多選</div><div id="tgrid"></div></div>
+<div id="thumbs"><div class="head"><span style="display:flex;gap:6px"><button id="tMulti">多選</button><button id="tAdd">＋頁</button></span><span style="display:flex;gap:6px"><button id="tFirst" class="ic" title="跳到第一頁"><svg viewBox="0 0 24 24"><path d="M6 5v14"/><path d="M18 5l-9 7 9 7z"/></svg></button><button id="tLast" class="ic" title="跳到最後一頁"><svg viewBox="0 0 24 24"><path d="M18 5v14"/><path d="M6 5l9 7-9 7z"/></svg></button><button id="tClose" class="ic">✕</button></span></div><div class="head msel" id="tSelBar"><span class="cnt" id="tCnt">0</span><span style="flex:1">頁已選取</span><button id="tDelSel" class="danger">刪除</button><button id="tSelNone">取消</button></div><div id="tgrid"></div></div>
 <div id="thMenu"><button data-a="blank">建立無筆跡副本</button><button data-a="copy">建立副本（含筆跡）</button><button data-a="del">刪除這一頁</button></div>
 
 <div class="panel" id="timerP"><div class="ph"><span>倒數計時</span><button data-x="timerP">✕</button></div>
@@ -269,6 +271,10 @@ let doc, cur=0, tool='pen', prevTool='pen', sel=[], clip=[];
 let quick=LS.get('quick',['rgba(255,23,23,1.0)','rgba(255,241,118,1.0)','rgba(144,238,104,1.0)','rgba(255,152,0,1.0)','rgba(255,255,255,1.0)']);
 if(quick.length<5){ quick=quick.length===3?[quick[0],quick[1],'rgba(144,238,104,1.0)','rgba(255,152,0,1.0)',quick[2]]:[...quick,'rgba(144,238,104,1.0)','rgba(255,152,0,1.0)','rgba(255,255,255,1.0)'].slice(0,5); LS.set('quick',quick); }
 let penColor=LS.get('penColor','rgba(255,255,255,1.0)'), penWidth=LS.get('penWidth',3);
+// 螢光筆：連點兩下「筆」。顏色＝目前的筆色，透明度 35%，寬度固定 20
+let hiOn=false; const HI_W=20, HI_A=0.35;
+const alphaOf=(c,a)=>{const m=/rgba?\(([^)]+)\)/.exec(c);if(!m)return c;const v=m[1].split(',').map(x=>x.trim());return `rgba(${v[0]},${v[1]},${v[2]},${a.toFixed(2)})`;};
+const strokeColor=()=>hiOn?alphaOf(penColor,HI_A):penColor, strokeWidth=()=>hiOn?HI_W:penWidth;
 let lineStyle=LS.get('lineStyle',{dash:false,arrow:0,width:3}), lineColor='rgba(255,255,255,1.0)';
 let shapeStyle=LS.get('shapeStyle',{kind:'circle',fill:false}), shapeColor='rgba(255,255,255,1.0)';
 let eraseMode='stroke';
@@ -280,7 +286,7 @@ let palmSize=LS.get('palm',40);
 function msg(t,ms=2600){const m=$('msg');m.textContent=t;m.style.display='block';clearTimeout(msg.t);msg.t=setTimeout(()=>m.style.display='none',ms);}
 
 // ================= 版面 =================
-function fit(){const s=Math.min(innerWidth/1920,innerHeight/1080);cv.style.width=1920*s+'px';cv.style.height=1080*s+'px';}
+function fit(){const s=Math.min(innerWidth/1920,innerHeight/1080);for(const c of [cv,$('hl')]){c.style.width=1920*s+'px';c.style.height=1080*s+'px';}}
 addEventListener('resize',fit);fit();
 
 // ================= ZIP =================
@@ -623,8 +629,8 @@ cv.addEventListener('pointermove',e=>{
   if(!act||e.pointerId!==act.id) return;
   if(act.kind!=='palm' && isPalm(e) && (act.kind==='pen'||act.kind==='erase')){ act={kind:'palm',id:e.pointerId,pts:[toBoard(e)],hit:new Set(),r:50}; draw(); return; }
   const evs=e.getCoalescedEvents?e.getCoalescedEvents():[e];
-  if(act.kind==='pen'){ctx.save();ctx.setTransform(view.s,0,0,view.s,view.x,view.y);ctx.strokeStyle=penColor;ctx.lineWidth=penWidth;ctx.lineCap='round';ctx.lineJoin='round';
-    for(const ev of evs){const p=toBoard(ev),q=act.pts[act.pts.length-1];ctx.beginPath();ctx.moveTo(q[0],q[1]);ctx.lineTo(p[0],p[1]);ctx.stroke();act.pts.push(p);}ctx.restore();}
+  if(act.kind==='pen'){const c=hiOn?$('hl').getContext('2d'):ctx;c.save();c.setTransform(view.s,0,0,view.s,view.x,view.y);c.strokeStyle=hiOn?alphaOf(penColor,1):penColor;c.lineWidth=strokeWidth();c.lineCap='round';c.lineJoin='round';
+    for(const ev of evs){const p=toBoard(ev),q=act.pts[act.pts.length-1];c.beginPath();c.moveTo(q[0],q[1]);c.lineTo(p[0],p[1]);c.stroke();act.pts.push(p);}c.restore();}
   else if(act.kind==='snap'){act.b=toBoard(e);draw();const x0=Math.min(act.a[0],act.b[0]),y0=Math.min(act.a[1],act.b[1]);ctx.save();ctx.setTransform(view.s,0,0,view.s,view.x,view.y);ctx.fillStyle='rgba(74,200,255,.12)';ctx.fillRect(x0,y0,Math.abs(act.b[0]-act.a[0]),Math.abs(act.b[1]-act.a[1]));ctx.setLineDash([12,8]);ctx.strokeStyle='#4ac8ff';ctx.lineWidth=3/view.s;ctx.strokeRect(x0,y0,Math.abs(act.b[0]-act.a[0]),Math.abs(act.b[1]-act.a[1]));ctx.restore();}
   else if(act.kind==='line'||act.kind==='shape'){act.b=toBoard(e);draw();ctx.save();ctx.setTransform(view.s,0,0,view.s,view.x,view.y);
     const els=act.kind==='line'?lineEls(act.a[0],act.a[1],act.b[0],act.b[1],lineColor,lineStyle.width,lineStyle.dash,lineStyle.arrow):shapeEls(act.a[0],act.a[1],act.b[0],act.b[1],shapeStyle.kind,shapeColor,shapeStyle.fill);
@@ -666,9 +672,10 @@ function endPointer(e){
   const a=act; act=null;
   if(a.kind==='pen'){
     if(a.pts.length===1) a.pts.push([a.pts[0][0]+.5,a.pts[0][1]]);
-    const el=mk('polyline',{points:a.pts.map(p=>F(p[0])+','+F(p[1])).join(' '),'stroke-width':(+penWidth).toFixed(1),stroke:penColor});
+    const el=mk('polyline',{points:a.pts.map(p=>F(p[0])+','+F(p[1])).join(' '),'stroke-width':(+strokeWidth()).toFixed(1),stroke:strokeColor()});
+    if(hiOn) $('hl').getContext('2d').clearRect(0,0,1920,1080);
     actAdd([el]); if(rec) rec.ops[rec.ops.length-1].t0=a.t0;
-  } else if(a.kind==='line'){ const els=lineEls(a.a[0],a.a[1],a.b[0],a.b[1],lineColor,lineStyle.width,lineStyle.dash,lineStyle.arrow); if(els.length){ actAdd(els); penColor=lineColor; LS.set('penColor',penColor); setTool('pen'); } draw(); }
+  } else if(a.kind==='line'){ const els=lineEls(a.a[0],a.a[1],a.b[0],a.b[1],lineColor,lineStyle.width,lineStyle.dash,lineStyle.arrow); if(els.length){ actAdd(els); penColor=lineColor; LS.set('penColor',penColor); hiOn=false; setTool('pen'); } draw(); }
   else if(a.kind==='shape'){ const els=shapeEls(a.a[0],a.a[1],a.b[0],a.b[1],shapeStyle.kind,shapeColor,shapeStyle.fill); if(els.length){ actAdd(els); setTool('select'); sel=groupExpand(els); } draw(); }
   else if(a.kind==='snap'){ snapDone(a); }
   else if(a.kind==='erase'||a.kind==='palm'){ const list=[...a.hit].filter(x=>x.parentNode); if(list.length) actRemove(list); draw(); }
@@ -738,7 +745,9 @@ let quickSlot=0;
 document.querySelectorAll('.col').forEach(b=>tapper(b,()=>useColor(quick[b.dataset.i]),()=>{quickSlot=+b.dataset.i;openPop('colorPop',b);}));
 tapper(document.querySelector('[data-tool=select]'),()=>setTool('select'),()=>{setTool('select');openPop('selPop',document.querySelector('[data-tool=select]'));});
 $('selPop').querySelectorAll('button').forEach(b=>b.onclick=()=>{closePops();({snap:()=>{setTool('snap');msg('在白板上拉一個矩形截圖',2500);},paste:pasteClip})[b.dataset.q]();});
-document.querySelector('[data-tool=pen]').onclick=()=>setTool('pen');
+const PEN_SVG='<path d="M4 20l3-1 11-11-2-2L5 17z"/><path d="M14 6l2 2"/>', HI_SVG='<path d="M3 21h9" style="stroke-width:4;opacity:.5"/><path d="M7 17l-2-2 9-9 4 4-9 9z"/><path d="M14 6l2-2 4 4-2 2"/>';
+function penIcon(){const b=document.querySelector('[data-tool=pen]');b.querySelector('svg').innerHTML=hiOn?HI_SVG:PEN_SVG;b.title=hiOn?'螢光筆（點一下回到一般筆）':'筆（連點兩下：螢光筆）';}
+tapper(document.querySelector('[data-tool=pen]'),()=>{hiOn=false;setTool('pen');penIcon();},()=>{hiOn=true;setTool('pen');penIcon();msg('螢光筆：點一下「筆」回到一般筆',1800);});
 tapper($('bLine'),()=>setTool('line'),()=>{setTool('line');openPop('linePop',$('bLine'));});
 tapper($('bShape'),()=>setTool('shape'),()=>{setTool('shape');openPop('shapePop',$('bShape'));});
 tapper($('bErase'),()=>{eraseMode='stroke';setTool('erase');eraseIcon();},()=>{eraseMode='area';setTool('erase');eraseIcon();msg('區域擦：只擦經過的部分',1500);});
@@ -850,6 +859,12 @@ function refreshThumbSel(){document.querySelectorAll('#tgrid .th').forEach(t=>t.
 $('tClose').onclick=()=>{$('thumbs').classList.remove('open');$('thMenu').classList.remove('open');clearPicked();};
 $('tMulti').onclick=()=>{pickMode=!pickMode;if(!pickMode)picked=new Set();paintPicked();msg(pickMode?'點縮圖來選取或取消選取':'已結束多選',1800);};
 $('tSelNone').onclick=clearPicked;
+const thumbJump=i=>{gotoPage(i);refreshThumbSel();const t=document.querySelector(`#tgrid .th[data-i="${i}"]`);if(t)t.scrollIntoView({block:'nearest'});};
+$('tFirst').onclick=()=>thumbJump(0); $('tLast').onclick=()=>thumbJump(doc.pages.length-1);
+// 點縮圖面板以外的地方就收起；點在白板上那一下只收面板、不畫
+document.addEventListener('pointerdown',e=>{if(!$('thumbs').classList.contains('open'))return;
+  if(e.target.closest('#thumbs,#thMenu,#pageinfo,.modal,#modal,#pinpad'))return;
+  $('tClose').onclick(); if(e.target===cv){e.stopPropagation();e.preventDefault();}},true);
 $('tDelSel').onclick=()=>pagesDelete([...picked]);
 $('tAdd').onclick=()=>{addPage(doc.pages.length-1);openThumbs();};
 function addPage(afterIdx,pageEl){
