@@ -1,2 +1,2 @@
 // 版本號：每次推出新版都要改這裡（sw.js 會讀取它，改了才會出現更新提示）
-self.APP_VERSION = '1.6.0';
+self.APP_VERSION = '1.6.1';

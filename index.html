@@ -673,7 +673,7 @@ function endPointer(e){
   if(a.kind==='pen'){
     if(a.pts.length===1) a.pts.push([a.pts[0][0]+.5,a.pts[0][1]]);
     const el=mk('polyline',{points:a.pts.map(p=>F(p[0])+','+F(p[1])).join(' '),'stroke-width':(+strokeWidth()).toFixed(1),stroke:strokeColor()});
-    if(hiOn) $('hl').getContext('2d').clearRect(0,0,1920,1080);
+    if(hiOn){ $('hl').getContext('2d').clearRect(0,0,1920,1080); ctx.save();ctx.setTransform(view.s,0,0,view.s,view.x,view.y);drawEl(ctx,el,doc);ctx.restore(); }
     actAdd([el]); if(rec) rec.ops[rec.ops.length-1].t0=a.t0;
   } else if(a.kind==='line'){ const els=lineEls(a.a[0],a.a[1],a.b[0],a.b[1],lineColor,lineStyle.width,lineStyle.dash,lineStyle.arrow); if(els.length){ actAdd(els); penColor=lineColor; LS.set('penColor',penColor); hiOn=false; setTool('pen'); } draw(); }
   else if(a.kind==='shape'){ const els=shapeEls(a.a[0],a.a[1],a.b[0],a.b[1],shapeStyle.kind,shapeColor,shapeStyle.fill); if(els.length){ actAdd(els); setTool('select'); sel=groupExpand(els); } draw(); }
