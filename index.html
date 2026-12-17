@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<meta name="viewport" content="width=device-width,initial-scale=1,minimum-scale=1,maximum-scale=1,user-scalable=no">
 <title>郭志雄物理白板</title>
 <meta name="theme-color" content="#000000">
 <meta name="mobile-web-app-capable" content="yes">
@@ -33,7 +33,11 @@ button.col.on .sw{box-shadow:0 0 0 3px #fff,0 0 0 6px var(--onb)}
 .sep{width:1px;height:32px;background:#aaa;margin:0 2px;flex:none}
 body.dock-left .sep,body.dock-right .sep{width:32px;height:1px}
 #pageinfo{min-width:76px;height:var(--sz);border:0;background:#e0e0da;border-radius:27px;font:inherit;font-size:18px;color:var(--ink)}
-#zoomReset{display:none}
+#zoomReset.idle{opacity:.4}
+/* 防誤觸：工具列放在 #hud，瀏覽器被放大時 #hud 會反向縮放，讓工具列維持原大小、留在看得到的地方 */
+#hud{position:fixed;left:0;top:0;width:100%;height:100%;pointer-events:none;transform-origin:0 0;z-index:5}
+#hud>*{pointer-events:auto}
+#zoomFix{position:absolute;left:50%;top:14px;transform:translateX(-50%);z-index:45;display:none;font:inherit;font-size:22px;font-weight:700;padding:14px 28px;border:0;border-radius:32px;background:#d84315;color:#fff;box-shadow:0 4px 20px rgba(0,0,0,.6);cursor:pointer}
 #dot{position:absolute;right:10px;bottom:10px;width:30px;height:30px;border-radius:50%;background:rgba(200,200,200,.55);z-index:6;display:none;border:0}
 body.hidebars .bar{display:none}
 body.hidebars #dot{display:block}
@@ -137,6 +141,8 @@ input[type=file]{display:none}
 <div id="stage"><canvas id="cv" width="1920" height="1080"></canvas><canvas id="hl" width="1920" height="1080"></canvas></div>
 
 <!-- 選單 -->
+<div id="hud">
+<button id="zoomFix">畫面被放大了，按這裡恢復原狀</button>
 <div class="bar" id="menubar"><button id="menuBtn" title="選單"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button></div>
 <div class="pop" id="menu">
   <button data-g="file">檔案<span>›</span></button>
@@ -182,6 +188,7 @@ input[type=file]{display:none}
 </div>
 <div class="pop sub" id="sub-view">
   <button data-m="dock">工具列位置：下方</button>
+  <button data-m="zlock" id="mZlock">鎖定畫面縮放：開</button>
   <button data-m="hide">收起工具列</button>
   <button data-m="fs">全螢幕</button>
   <button data-m="exit">離開白板</button>
@@ -212,6 +219,7 @@ input[type=file]{display:none}
   <button id="next"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
 </div>
 <button id="dot" title="打開工具列"></button>
+</div><!-- /hud -->
 
 <!-- 選取工具列 -->
 <div id="selbar">
@@ -288,6 +296,47 @@ function msg(t,ms=2600){const m=$('msg');m.textContent=t;m.style.display='block'
 // ================= 版面 =================
 function fit(){const s=Math.min(innerWidth/1920,innerHeight/1080);for(const c of [cv,$('hl')]){c.style.width=1920*s+'px';c.style.height=1080*s+'px';}}
 addEventListener('resize',fit);fit();
+
+// ================= 防誤觸：畫面被放大 =================
+// 白板自己的縮放只動畫布；工具列也被放大，代表是瀏覽器層級被放大（雙指捏開、Chrome 強制縮放、縮放比例改變）。
+// Android 系統的「放大」無障礙功能網頁偵測不到，要到白板的設定關掉。
+const NOZOOM_HEAD='<meta name="viewport" content="width=device-width,initial-scale=1,minimum-scale=1,maximum-scale=1,user-scalable=no"><style>html,body{touch-action:pan-x pan-y}</style>';
+// 放在 <head> 後面（不放在 <!DOCTYPE> 前面，免得動畫變成相容模式、版面跑掉）
+const noZoomHtml=h=>{const m=h.match(/<head(\s[^>]*)?>/i)||h.match(/<!doctype[^>]*>/i);return m?h.slice(0,m.index+m[0].length)+NOZOOM_HEAD+h.slice(m.index+m[0].length):NOZOOM_HEAD+h;};
+let zoomLocked=LS.get('zoomLock',true);
+function setZoomLock(v){zoomLocked=v;LS.set('zoomLock',v);const b=document.getElementById('mZlock');if(b)b.textContent='鎖定畫面縮放：'+(v?'開':'關');msg.zl=0;if(v)msg('已鎖定：雙指不會縮放畫面',1800);else msg('已解除鎖定：選取模式下可用雙指縮放畫面',2200);}
+// 雙指以上在頁面上移動時，不讓瀏覽器自己縮放（白板自己的雙指縮放走 pointer 事件，不受影響）
+document.addEventListener('touchmove',e=>{if(e.touches.length>1&&e.cancelable)e.preventDefault();},{passive:false});
+document.addEventListener('gesturestart',e=>e.preventDefault());
+const zoomGuard=(()=>{
+  const vv=window.visualViewport, dpr0=devicePixelRatio, w0=screen.width;
+  const zoomed=()=>!!((vv&&vv.scale>1.02)||(screen.width===w0&&Math.abs(devicePixelRatio-dpr0)>0.01));
+  function place(){
+    const hud=document.getElementById('hud'); if(!hud) return;
+    if(vv&&vv.scale>1.02){ // 讓工具列跟著看得到的區域，並維持原本大小
+      Object.assign(hud.style,{left:vv.offsetLeft+'px',top:vv.offsetTop+'px',width:vv.width*vv.scale+'px',height:vv.height*vv.scale+'px',transform:`scale(${1/vv.scale})`});
+    } else Object.assign(hud.style,{left:'0',top:'0',width:'100%',height:'100%',transform:''});
+    document.getElementById('zoomFix').style.display=zoomed()?'block':'none';
+  }
+  async function fix(){
+    // 1. 先試著把網頁縮放設定重設一次（不必重新載入）
+    const m=document.querySelector('meta[name=viewport]'),c=m.content;
+    m.content='width=device-width,initial-scale=1.0001,minimum-scale=1,maximum-scale=1,user-scalable=no';
+    await new Promise(r=>setTimeout(r,60)); m.content=c; await new Promise(r=>setTimeout(r,350));
+    if(!zoomed()){place();msg('已恢復原狀',1500);return;}
+    // 2. 還是放大：先暫存，再重新載入，回到同一頁
+    if(typeof rec!=='undefined'&&rec&&!rec.silent) return msg('正在錄音記錄，請先停止錄音記錄再恢復',3500);
+    const b=document.getElementById('zoomFix'); b.textContent='恢復中…';
+    try{ dirty=true; await autoSave(); }catch(e){}
+    LS.set('zoomfix',{page:cur,unsaved,at:Date.now()});
+    exiting=true; location.reload();
+  }
+  if(vv){vv.addEventListener('resize',place);vv.addEventListener('scroll',place);}
+  addEventListener('resize',place); setInterval(place,1500);
+  document.addEventListener('DOMContentLoaded',place);
+  return {zoomed,fix,place};
+})();
+document.getElementById('mZlock').textContent='鎖定畫面縮放：'+(zoomLocked?'開':'關');
 
 // ================= ZIP =================
 const CRC=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0;}return t;})();
@@ -537,7 +586,7 @@ function draw(){
     const h=HANDLE/view.s; ctx.fillStyle='#4ac8ff'; ctx.fillRect(b[2]+8-h/2,b[3]+8-h/2,h,h);
     const rx=(b[0]+b[2])/2, ry=b[1]-8-50/view.s; ctx.beginPath();ctx.moveTo(rx,b[1]-8);ctx.lineTo(rx,ry);ctx.stroke();ctx.beginPath();ctx.arc(rx,ry,h/2,0,7);ctx.fill();ctx.restore();}
   $('pageinfo').textContent=`${cur+1}/${doc.pages.length}`;
-  $('zoomReset').style.display=view.s!==1?'flex':'none';
+  $('zoomReset').classList.toggle('idle',view.s===1&&view.x===0&&view.y===0);
   placeSelbar(); placeMedia();
 }
 function drawPath(P,style,w,dash){if(!P.length)return;ctx.save();ctx.strokeStyle=style;ctx.lineWidth=w;ctx.lineCap='round';ctx.lineJoin='round';if(dash)ctx.setLineDash(dash);ctx.beginPath();ctx.moveTo(P[0][0],P[0][1]);for(const p of P)ctx.lineTo(p[0],p[1]);ctx.stroke();ctx.restore();}
@@ -594,7 +643,8 @@ cv.addEventListener('pointerdown',e=>{
   if(e.isPrimary||!ptrs.size){ pinch=null; if(act){ const id=act.id; ptrs.clear(); endPointer({pointerId:id}); } ptrs.clear(); }
   ptrs.set(e.pointerId,[e.clientX,e.clientY]);
   // 兩指：選取模式時縮放畫面；其他模式三指以上當手掌
-  if(ptrs.size===2 && tool==='select'){ if(act&&act.kind==='lasso'){act=null;draw();} const [a,b]=[...ptrs.values()]; pinch={d:Math.hypot(a[0]-b[0],a[1]-b[1]),m:[(a[0]+b[0])/2,(a[1]+b[1])/2],v:{...view}}; return; }
+  if(ptrs.size===2 && tool==='select' && zoomLocked){ if(!msg.zl){msg.zl=1;msg('畫面縮放已鎖定（選單 → 畫面與設定 → 鎖定畫面縮放 可解除）',3000);} }
+  if(ptrs.size===2 && tool==='select' && !zoomLocked){ if(act&&act.kind==='lasso'){act=null;draw();} const [a,b]=[...ptrs.values()]; pinch={d:Math.hypot(a[0]-b[0],a[1]-b[1]),m:[(a[0]+b[0])/2,(a[1]+b[1])/2],v:{...view}}; return; }
   if(ptrs.size>=3 && act && act.kind==='pen'){ act=null; draw(); }
   if(act){ if(ptrs.size>=3 && act.kind!=='palm'){act={kind:'palm',id:e.pointerId,pts:[toBoard(e)],hit:new Set(),r:60};} return; }
   try{cv.setPointerCapture(e.pointerId);}catch(_){}
@@ -755,7 +805,8 @@ tapper($('bUndo'),undo,redo,true);
 $('prev').onclick=()=>{if(cur>0)gotoPage(cur-1);};
 $('next').onclick=()=>{if(cur<doc.pages.length-1)gotoPage(cur+1);};
 $('pageinfo').onclick=()=>{if($('thumbs').classList.contains('open'))$('tClose').onclick();else openThumbs();};
-$('zoomReset').onclick=()=>{view={s:1,x:0,y:0};draw();};
+$('zoomFix').onclick=()=>zoomGuard.fix();
+$('zoomReset').onclick=()=>{view={s:1,x:0,y:0};draw();if(zoomGuard.zoomed())zoomGuard.fix();};
 $('dot').onclick=()=>{document.body.classList.remove('hidebars');};
 addEventListener('keydown',e=>{
   if(e.target.tagName==='INPUT')return;
@@ -953,6 +1004,7 @@ const MENU={
   replayCur:replayCurrent,
   mic:micTest,
   dock:()=>{const o=['','dock-left','dock-right'],i=(o.indexOf(LS.get('dock',''))+1)%3;setDock(o[i]);},
+  zlock:()=>setZoomLock(!zoomLocked),
   hide:()=>document.body.classList.add('hidebars'),
   fs:ensureFS,
   pages:()=>openThumbs(),
@@ -1068,7 +1120,7 @@ function placeMedia(){ if(!mediaOpen) return;
 async function playMedia(el){ const m=mediaOf(el); if(!m) return; if(m.kind==='link') return openUrl(m.url); closeMedia();
   const en=doc.entries.get(m.entry); if(!en) return msg('找不到這個影片的檔案',3000);
   const u8=await entryData(en); const body=document.querySelector('#mediaLayer .mbody'); body.innerHTML=''; let url='';
-  if(m.kind==='html'){ const f=document.createElement('iframe'); f.setAttribute('sandbox','allow-scripts allow-forms allow-pointer-lock'); f.srcdoc=new TextDecoder().decode(u8); body.appendChild(f); }
+  if(m.kind==='html'){ const f=document.createElement('iframe'); f.setAttribute('sandbox','allow-scripts allow-forms allow-pointer-lock'); f.srcdoc=noZoomHtml(new TextDecoder().decode(u8)); body.appendChild(f); }
   else { url=URL.createObjectURL(new Blob([u8],{type:m.mime||(m.kind==='img'?'image/gif':'video/mp4')}));
     if(m.kind==='img'){ const i=document.createElement('img'); i.src=url; body.appendChild(i); }
     else { const v=document.createElement('video'); v.src=url; v.controls=true; v.autoplay=true; v.playsInline=true; v.setAttribute('controlsList','nofullscreen'); body.appendChild(v); } }
@@ -1516,11 +1568,16 @@ async function idbClearRec(){const ks=await idbKeys()||[];for(const k of ks)if(S
 const autoSave=async()=>{ if(!dirty||rp||window.__wbTest) return; dirty=false;
   const t0=performance.now(); const xs=ser(doc.xml.documentElement); window.__wbPerf&&__wbPerf.set('save',performance.now()-t0);
   // 原檔的圖片第一次也存進去，之後只存新圖片
-  for(const [n,en] of doc.entries){ if(!/^(images|customwb\/media)\//.test(n)||doc.savedImgs?.has(n)) continue; (doc.savedImgs||(doc.savedImgs=new Set())).add(n); idbImg(n,await entryData(en)); }
-  idbPut('auto',{name:doc.name,xml:xs,extra:doc.extra,imgs:[...doc.entries.keys()].filter(n=>/^(images|customwb\/media)\//.test(n)),at:Date.now()});
+  for(const [n,en] of doc.entries){ if(!/^(images|customwb\/media)\//.test(n)||doc.savedImgs?.has(n)) continue; (doc.savedImgs||(doc.savedImgs=new Set())).add(n); await idbImg(n,await entryData(en)); }
+  await idbPut('auto',{name:doc.name,xml:xs,extra:doc.extra,imgs:[...doc.entries.keys()].filter(n=>/^(images|customwb\/media)\//.test(n)),at:Date.now()});
 };
 setInterval(autoSave,20000); window.__wbFlushAutosave=autoSave;
 async function checkRestore(){
+  // 按「恢復原狀」重新載入後：直接回到剛才的內容與頁碼，不再詢問
+  const zf=LS.get('zoomfix',null);
+  if(zf){ LS.set('zoomfix',null); const a=await idbGet('auto');
+    if(a&&a.xml&&Date.now()-zf.at<120000){ const entries=new Map();for(const n of a.imgs){const u8=await idbGet('img:'+n);if(u8)entries.set(n,stored(n,u8));}
+      doc=await docFromEntries(entries,a.name,a.xml);doc.extra=a.extra||doc.extra;resetState();unsaved=!!zf.unsaved;gotoPage(zf.page||0);msg('已恢復原狀',2000);return; } }
   const meta=await idbGet('recMeta');
   if(meta){ const ops=await idbGet('recOps')||[]; const ks=(await idbKeys()||[]).filter(k=>String(k).startsWith('recChunk')).sort((a,b)=>parseInt(a.slice(8))-parseInt(b.slice(8)));
     const chunks=[];for(const k of ks)chunks.push(await idbGet(k));
