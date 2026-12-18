@@ -33,7 +33,7 @@ button.col.on .sw{box-shadow:0 0 0 3px #fff,0 0 0 6px var(--onb)}
 .sep{width:1px;height:32px;background:#aaa;margin:0 2px;flex:none}
 body.dock-left .sep,body.dock-right .sep{width:32px;height:1px}
 #pageinfo{min-width:76px;height:var(--sz);border:0;background:#e0e0da;border-radius:27px;font:inherit;font-size:18px;color:var(--ink)}
-#zoomReset.idle{opacity:.4}
+#zoomReset.zoomed{background:#ffd54f;font-weight:700}
 /* 防誤觸：工具列放在 #hud，瀏覽器被放大時 #hud 會反向縮放，讓工具列維持原大小、留在看得到的地方 */
 #hud{position:fixed;left:0;top:0;width:100%;height:100%;pointer-events:none;transform-origin:0 0;z-index:5}
 #hud>*{pointer-events:auto}
@@ -213,7 +213,7 @@ input[type=file]{display:none}
 
 <!-- 頁面區塊 -->
 <div class="bar" id="pagebar">
-  <button id="zoomReset" class="wide">100%</button>
+  <button id="zoomReset" class="wide" title="點一下：回到 100%；連點兩下：鎖定／解除畫面縮放">🔒100%</button>
   <button id="prev"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
   <button id="pageinfo">1/1</button>
   <button id="next"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
@@ -304,7 +304,9 @@ const NOZOOM_HEAD='<meta name="viewport" content="width=device-width,initial-sca
 // 放在 <head> 後面（不放在 <!DOCTYPE> 前面，免得動畫變成相容模式、版面跑掉）
 const noZoomHtml=h=>{const m=h.match(/<head(\s[^>]*)?>/i)||h.match(/<!doctype[^>]*>/i);return m?h.slice(0,m.index+m[0].length)+NOZOOM_HEAD+h.slice(m.index+m[0].length):NOZOOM_HEAD+h;};
 let zoomLocked=LS.get('zoomLock',true);
-function setZoomLock(v){zoomLocked=v;LS.set('zoomLock',v);const b=document.getElementById('mZlock');if(b)b.textContent='鎖定畫面縮放：'+(v?'開':'關');msg.zl=0;if(v)msg('已鎖定：雙指不會縮放畫面',1800);else msg('已解除鎖定：選取模式下可用雙指縮放畫面',2200);}
+// 頁碼旁的按鈕：顯示目前畫布倍率，鎖定時前面有鎖頭；畫面有縮放或移動時變黃色
+function zoomLabel(){const z=document.getElementById('zoomReset');if(!z)return;z.textContent=(zoomLocked?'🔒':'')+Math.round(view.s*100)+'%';z.classList.toggle('zoomed',!(view.s===1&&view.x===0&&view.y===0));}
+function setZoomLock(v){zoomLocked=v;LS.set('zoomLock',v);zoomLabel();const b=document.getElementById('mZlock');if(b)b.textContent='鎖定畫面縮放：'+(v?'開':'關');msg.zl=0;if(v)msg('已鎖定：雙指不會縮放畫面',1800);else msg('已解除鎖定：選取模式下可用雙指縮放畫面',2200);}
 // 雙指以上在頁面上移動時，不讓瀏覽器自己縮放（白板自己的雙指縮放走 pointer 事件，不受影響）
 document.addEventListener('touchmove',e=>{if(e.touches.length>1&&e.cancelable)e.preventDefault();},{passive:false});
 document.addEventListener('gesturestart',e=>e.preventDefault());
@@ -586,7 +588,7 @@ function draw(){
     const h=HANDLE/view.s; ctx.fillStyle='#4ac8ff'; ctx.fillRect(b[2]+8-h/2,b[3]+8-h/2,h,h);
     const rx=(b[0]+b[2])/2, ry=b[1]-8-50/view.s; ctx.beginPath();ctx.moveTo(rx,b[1]-8);ctx.lineTo(rx,ry);ctx.stroke();ctx.beginPath();ctx.arc(rx,ry,h/2,0,7);ctx.fill();ctx.restore();}
   $('pageinfo').textContent=`${cur+1}/${doc.pages.length}`;
-  $('zoomReset').classList.toggle('idle',view.s===1&&view.x===0&&view.y===0);
+  zoomLabel();
   placeSelbar(); placeMedia();
 }
 function drawPath(P,style,w,dash){if(!P.length)return;ctx.save();ctx.strokeStyle=style;ctx.lineWidth=w;ctx.lineCap='round';ctx.lineJoin='round';if(dash)ctx.setLineDash(dash);ctx.beginPath();ctx.moveTo(P[0][0],P[0][1]);for(const p of P)ctx.lineTo(p[0],p[1]);ctx.stroke();ctx.restore();}
@@ -643,7 +645,7 @@ cv.addEventListener('pointerdown',e=>{
   if(e.isPrimary||!ptrs.size){ pinch=null; if(act){ const id=act.id; ptrs.clear(); endPointer({pointerId:id}); } ptrs.clear(); }
   ptrs.set(e.pointerId,[e.clientX,e.clientY]);
   // 兩指：選取模式時縮放畫面；其他模式三指以上當手掌
-  if(ptrs.size===2 && tool==='select' && zoomLocked){ if(!msg.zl){msg.zl=1;msg('畫面縮放已鎖定（選單 → 畫面與設定 → 鎖定畫面縮放 可解除）',3000);} }
+  if(ptrs.size===2 && tool==='select' && zoomLocked){ if(!msg.zl){msg.zl=1;msg('畫面縮放已鎖定（連點兩下頁碼旁的 🔒100% 可解除）',3000);} }
   if(ptrs.size===2 && tool==='select' && !zoomLocked){ if(act&&act.kind==='lasso'){act=null;draw();} const [a,b]=[...ptrs.values()]; pinch={d:Math.hypot(a[0]-b[0],a[1]-b[1]),m:[(a[0]+b[0])/2,(a[1]+b[1])/2],v:{...view}}; return; }
   if(ptrs.size>=3 && act && act.kind==='pen'){ act=null; draw(); }
   if(act){ if(ptrs.size>=3 && act.kind!=='palm'){act={kind:'palm',id:e.pointerId,pts:[toBoard(e)],hit:new Set(),r:60};} return; }
@@ -743,8 +745,10 @@ function endPointer(e){
   else if(a.kind==='lasso'){
     if(a.pts.length<6&&tapMask(a.pts[0])) return;
     const P=a.pts, pb=pathBox(P), closed=P.length>5 && Math.hypot(P[0][0]-P[P.length-1][0],P[0][1]-P[P.length-1][1])<Math.max(80,0.35*Math.max(pb[2]-pb[0],pb[3]-pb[1]));
-    sel=groupExpand([...doc.pages[cur].children].filter(el=>{ if(isLocked(el)) return false; if(touches(el,P,12)) return true;
-      if(closed){const b=bbox(el);return b && inPoly((b[0]+b[2])/2,(b[1]+b[3])/2,P);} return false; }));
+    const kids=[...doc.pages[cur].children], hidden=underMasks(kids);
+    sel=groupExpand(kids.filter(el=>{ if(isLocked(el)||hidden.has(el)) return false; if(touches(el,P,12)) return true;
+      if(closed){const b=bbox(el);return b && inPoly((b[0]+b[2])/2,(b[1]+b[3])/2,P);} return false; })).filter(el=>!hidden.has(el)&&!isLocked(el));
+    if(hidden.size&&!sel.length&&kids.some(el=>hidden.has(el)&&touches(el,P,12))) msg('被遮罩蓋住的物件，要先打開遮罩才能選取',2200);
     draw();
   } else if(a.kind==='move'||a.kind==='scale'||a.kind==='rotate'){
     const items=a.before.map(it=>({el:it.el,before:it.before,after:snapshot(it.el)}));
@@ -806,7 +810,7 @@ $('prev').onclick=()=>{if(cur>0)gotoPage(cur-1);};
 $('next').onclick=()=>{if(cur<doc.pages.length-1)gotoPage(cur+1);};
 $('pageinfo').onclick=()=>{if($('thumbs').classList.contains('open'))$('tClose').onclick();else openThumbs();};
 $('zoomFix').onclick=()=>zoomGuard.fix();
-$('zoomReset').onclick=()=>{view={s:1,x:0,y:0};draw();if(zoomGuard.zoomed())zoomGuard.fix();};
+tapper($('zoomReset'),()=>{view={s:1,x:0,y:0};draw();if(zoomGuard.zoomed())zoomGuard.fix();},()=>setZoomLock(!zoomLocked));
 $('dot').onclick=()=>{document.body.classList.remove('hidebars');};
 addEventListener('keydown',e=>{
   if(e.target.tagName==='INPUT')return;
@@ -1230,10 +1234,15 @@ let maskOpen=new WeakSet(), maskAllOpen=false, lastTouch=Date.now();
 const pinOf=()=>(doc.extra&&doc.extra.pin)||null;
 const isLocked=el=>isMask(el)&&!!pinOf()&&!maskAllOpen&&!maskOpen.has(el);
 function pinHash(salt,pin){let h=2166136261>>>0;const s=salt+'|'+pin;for(let r=0;r<2000;r++)for(let i=0;i<s.length;i++){h^=s.charCodeAt(i)+r;h=Math.imul(h,16777619)>>>0;}return h.toString(16);}
-function lockAll(){maskOpen=new WeakSet();maskAllOpen=false;if(sel.some(isMask)){sel=sel.filter(e=>!isMask(e));}if(doc)draw();}
+function lockAll(){maskOpen=new WeakSet();maskAllOpen=false;if(doc&&sel.length){const h=underMasks([...doc.pages[cur].children]);sel=sel.filter(e=>!isMask(e)&&!h.has(e));}if(doc)draw();}
 document.addEventListener('pointerdown',()=>{lastTouch=Date.now();},{capture:true,passive:true});
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')lockAll();});
 setInterval(()=>{const m=LS.get('maskIdle',5);if(m>0&&Date.now()-lastTouch>m*60000&&(maskAllOpen||sel.some(isMask)))lockAll();},15000);
+// 被鎖住的遮罩蓋住（在遮罩下層且範圍有重疊）的物件：遮罩打開前不能選取
+function underMasks(kids){ const out=new Set(); if(!pinOf()) return out;
+  for(let j=0;j<kids.length;j++){ const m=kids[j]; if(!isLocked(m)) continue; const mb=bbox(m); if(!mb) continue;
+    for(let i=0;i<j;i++){ const el=kids[i]; if(out.has(el)||isMask(el)) continue; const b=bbox(el); if(b&&b[0]<mb[2]&&b[2]>mb[0]&&b[1]<mb[3]&&b[3]>mb[1]) out.add(el); } }
+  for(const el of [...out]) for(const g of groupExpand([el])) out.add(g); return out; }
 function drawLocks(){ if(!pinOf()) return; for(const el of doc.pages[cur].children){ if(!isLocked(el)) continue; const b=bbox(el); if(!b) continue;
   const x=b[2]-34,y=b[1]+8; ctx.save(); ctx.fillStyle='rgba(200,200,200,.75)'; ctx.fillRect(x+4,y+11,20,15); ctx.strokeStyle='rgba(200,200,200,.75)'; ctx.lineWidth=3; ctx.beginPath(); ctx.arc(x+14,y+11,6,Math.PI,0); ctx.stroke(); ctx.restore(); } }
 // 數字鍵盤：每次打亂位置，固定出現在工具列正上方
