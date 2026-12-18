@@ -1043,7 +1043,14 @@ async function deliver(blob,name,desc,accept){
     const id='s'+(++appSaveN); return new Promise(res=>{appSaves.set(id,res);WBApp.save(id,name,blob.type||'application/octet-stream',b64);});
   }
   if(window.showSaveFilePicker){
-    try{const h=await showSaveFilePicker({suggestedName:name,types:[{description:desc,accept}]});const w=await h.createWritable();await w.write(blob);await w.close();msg('已存檔：'+h.name);return true;}
+    try{const h=await showSaveFilePicker({suggestedName:name,types:[{description:desc,accept}],excludeAcceptAllOption:true});const w=await h.createWritable();await w.write(blob);await w.close();
+      // 有些裝置的存檔視窗會把副檔名拿掉：存完檢查，少了就自動補上
+      const ext=(Object.values(accept||{})[0]||[])[0]||'';
+      if(ext&&!h.name.toLowerCase().endsWith(ext.toLowerCase())){
+        let ok=false; try{if(h.move){await h.move(h.name+ext);ok=h.name.toLowerCase().endsWith(ext.toLowerCase());}}catch(e){}
+        if(!ok){msg(`已存檔：${h.name}（檔名少了 ${ext}，請在檔案總管把檔名補上 ${ext}）`,6000);return true;}
+      }
+      msg('已存檔：'+h.name);return true;}
     catch(err){if(err.name==='AbortError')return false;}
   }
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();a.remove();
