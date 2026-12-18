@@ -56,6 +56,7 @@ body.hidebars #dot{display:block}
 #menu button.on{background:#dde}
 #menu button,#menu label,.sub button,.sub label{font:inherit;font-size:16px;text-align:left;border:0;background:transparent;padding:9px 12px;border-radius:8px;cursor:pointer;color:var(--ink);display:block;width:100%}
 #menu button:active,.sub button:active,.sub label:active{background:#dde}
+#menu #mExit{color:#c62828;font-weight:700;border-top:1px solid #ccc;border-radius:0 0 8px 8px;margin-top:4px}
 #menu .grp{font-size:12px;color:#777;padding:8px 12px 2px}
 .sub .rec{color:#c62828;font-weight:700}
 #selbar{position:absolute;z-index:7;display:none;gap:2px;background:var(--bar);border-radius:12px;padding:4px;box-shadow:0 2px 10px rgba(0,0,0,.5)}
@@ -151,6 +152,7 @@ input[type=file]{display:none}
   <button data-g="tools">課堂工具<span>›</span></button>
   <button data-g="rec">上課記錄<span>›</span></button>
   <button data-g="view">畫面與設定<span>›</span></button>
+  <button data-m="exit" id="mExit">離開白板</button>
 </div>
 <div class="pop sub" id="sub-file">
   <label>開啟 .ezwrite<input type="file" id="fileIn"></label>
@@ -191,7 +193,6 @@ input[type=file]{display:none}
   <button data-m="zlock" id="mZlock">鎖定畫面縮放：開</button>
   <button data-m="hide">收起工具列</button>
   <button data-m="fs">全螢幕</button>
-  <button data-m="exit">離開白板</button>
   <button data-m="diag">測試資訊</button>
 </div>
 
@@ -988,7 +989,7 @@ document.querySelectorAll('#menu [data-g]').forEach(b=>b.onclick=e=>{e.stopPropa
   if(was)return; b.classList.add('on'); sub.classList.add('open');
   const m=$('menu').getBoundingClientRect(), r=b.getBoundingClientRect(), h=sub.offsetHeight;
   sub.style.left=(m.right+8)+'px'; sub.style.top=Math.max(6,Math.min(innerHeight-h-6,r.bottom-h))+'px';});
-document.querySelectorAll('.sub [data-m]').forEach(b=>b.onclick=()=>{closePops();MENU[b.dataset.m]();});
+document.querySelectorAll('.sub [data-m], #menu [data-m]').forEach(b=>b.onclick=()=>{closePops();MENU[b.dataset.m]();});
 $('fileIn').onchange=e=>{const f=e.target.files[0];closePops();e.target.value='';if(f)openFile(f);};
 const MENU={
   save:saveEz,
