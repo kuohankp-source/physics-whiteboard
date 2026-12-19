@@ -273,7 +273,7 @@ input[type=file]{display:none}
 
 <div id="modal"><div class="box" id="mbox"></div></div>
 <div id="msg"></div>
-<div id="mediaLayer"><div class="mbar"><button id="mPrev" class="mstep">◀ 上一格</button><button id="mNext" class="mstep">下一格 ▶</button><button id="mSize" class="mstep">每次 1 格</button><button id="mStep" title="逐格播放：按一下畫面動一格">逐格</button><button id="mBig">⛶ 放大</button><button id="mClose">✕ 關閉</button></div><div class="mbody"></div><div id="stepTap"></div><div id="stepInfo"></div></div>
+<div id="mediaLayer"><div class="mbar"><button id="mPrev" class="mstep">◀ 上一格</button><button id="mNext" class="mstep">下一格 ▶</button><button id="mSize" class="mstep">每次 1 格</button><button id="mLoop" title="循環播放：播完自動從頭再播">🔁 循環</button><button id="mStep" title="逐格播放：按一下畫面動一格">逐格</button><button id="mBig">⛶ 放大</button><button id="mClose">✕ 關閉</button></div><div class="mbody"></div><div id="stepTap"></div><div id="stepInfo"></div></div>
 <div id="pinpad"><h4 id="pinTitle">輸入密碼</h4><div class="dots" id="pinDots"></div><div class="keys" id="pinKeys"></div><label id="pinAllL"><input type="checkbox" id="pinAll"> 這堂課全部遮罩都解鎖</label></div>
 <div id="recdot">● 記錄中 00:00</div>
 <div id="replaybar"><button id="rPlay">▶</button><input type="range" id="rpos" min="0" max="1000" value="0"><span id="rtime">0:00 / 0:00</span><button id="rSpeed">1x</button><button id="rClose">關閉</button></div>
@@ -1155,8 +1155,8 @@ async function playMedia(el){ const m=mediaOf(el); if(!m) return; if(m.kind==='l
   if(m.kind==='html'){ const f=document.createElement('iframe'); f.setAttribute('sandbox','allow-scripts allow-forms allow-pointer-lock'); f.srcdoc=noZoomHtml(new TextDecoder().decode(u8)); body.appendChild(f); }
   else { url=URL.createObjectURL(new Blob([u8],{type:m.mime||(m.kind==='img'?'image/gif':'video/mp4')}));
     if(m.kind==='img'){ const i=document.createElement('img'); i.src=url; body.appendChild(i); }
-    else { const v=document.createElement('video'); v.src=url; v.controls=true; v.autoplay=!stepOn; v.playsInline=true; v.disablePictureInPicture=true; v.setAttribute('controlsList','nofullscreen noremoteplayback nodownload'); body.appendChild(v); watchFps(v); } }
-  mediaOpen={el,page:doc.pages[cur],url}; const L=$('mediaLayer'); L.style.display='block'; $('mStep').style.display=mediaVideo()?'':'none'; setStep(stepOn&&!!mediaVideo()); sel=[]; draw();
+    else { const v=document.createElement('video'); v.src=url; v.controls=true; v.autoplay=!stepOn; v.loop=loopOn; v.playsInline=true; v.disablePictureInPicture=true; v.setAttribute('controlsList','nofullscreen noremoteplayback nodownload'); body.appendChild(v); watchFps(v); } }
+  mediaOpen={el,page:doc.pages[cur],url}; const L=$('mediaLayer'); L.style.display='block'; $('mStep').style.display=$('mLoop').style.display=mediaVideo()?'':'none'; $('mLoop').classList.toggle('on',loopOn); setStep(stepOn&&!!mediaVideo()); sel=[]; draw();
 }
 function closeMedia(){ if(!mediaOpen) return; const L=$('mediaLayer'); L.style.display='none'; L.classList.remove('big','step'); $('mBig').textContent='⛶ 放大'; L.querySelector('.mbody').innerHTML=''; if(mediaOpen.url) URL.revokeObjectURL(mediaOpen.url); mediaOpen=null; }
 $('mClose').onclick=closeMedia;
@@ -1164,6 +1164,8 @@ $('mBig').onclick=()=>{const L=$('mediaLayer'),big=L.classList.toggle('big');$('
 // 影片全畫面時按 Esc／返回也能縮回
 addEventListener('keydown',e=>{if(e.key==='Escape'&&mediaOpen){const L=$('mediaLayer');if(L.classList.contains('big'))$('mBig').onclick();else closeMedia();}});
 // ---------- 逐格播放：按一下動一下 ----------
+let loopOn=LS.get('videoLoop',false);
+$('mLoop').onclick=()=>{loopOn=!loopOn;LS.set('videoLoop',loopOn);$('mLoop').classList.toggle('on',loopOn);const v=mediaVideo();if(v){v.loop=loopOn;if(loopOn&&v.ended&&!stepOn)v.play().catch(()=>{});}msg(loopOn?'循環播放：開（播完自動從頭再播）':'循環播放：關',1800);};
 let stepOn=false, stepIdx=0; const STEPS=[['1 格',0],['0.1 秒',.1],['0.5 秒',.5],['1 秒',1]];
 const mediaVideo=()=>document.querySelector('#mediaLayer video');
 function watchFps(v){ // 估計影片每秒幾格（播放時量），量不到就用 30
