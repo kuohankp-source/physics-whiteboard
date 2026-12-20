@@ -759,6 +759,10 @@ function endPointer(e){
     if(a.pts.length<6&&tapMask(a.pts[0])) return;
     const P=a.pts, pb=pathBox(P), closed=P.length>5 && Math.hypot(P[0][0]-P[P.length-1][0],P[0][1]-P[P.length-1][1])<Math.max(80,0.35*Math.max(pb[2]-pb[0],pb[3]-pb[1]));
     const kids=[...doc.pages[cur].children], hidden=underMasks(kids);
+    // 點一下（不是劃過）：只選最上層碰到的物件（連同同群組），不把底下重疊的物件一起選進來
+    {const tb=pathBox(P); if(P.length<6&&tb[2]-tb[0]<20&&tb[3]-tb[1]<20){
+      const top=[...kids].reverse().find(el=>!isLocked(el)&&!hidden.has(el)&&touches(el,P,12));
+      sel=top?groupExpand([top]).filter(el=>!hidden.has(el)&&!isLocked(el)):[]; draw(); return; }}
     sel=groupExpand(kids.filter(el=>{ if(isLocked(el)||hidden.has(el)) return false; if(touches(el,P,12)) return true;
       if(closed){const b=bbox(el);return b && inPoly((b[0]+b[2])/2,(b[1]+b[3])/2,P);} return false; })).filter(el=>!hidden.has(el)&&!isLocked(el));
     if(hidden.size&&!sel.length&&kids.some(el=>hidden.has(el)&&touches(el,P,12))) msg('被遮罩蓋住的物件，要先打開遮罩才能選取',2200);
@@ -1365,7 +1369,7 @@ function ensurePin(){ if(pinOf()) return; const dp=LS.get('maskPin',null); if(dp
 function tapMask(p){
   const el=[...doc.pages[cur].children].reverse().find(e=>isLocked(e)&&(b=>b&&p[0]>=b[0]&&p[0]<=b[2]&&p[1]>=b[1]&&p[1]<=b[3])(bbox(e)));
   if(!el) return false;
-  (async()=>{ const r=await checkPin('輸入密碼打開遮罩',{allowAll:true}); if(!r) return; if(r.all) maskAllOpen=true; maskOpen.add(el); sel=[el]; draw(); msg(r.all?'這堂課的遮罩都已解鎖':'已解鎖，可以拖開或刪除',2000); })();
+  (async()=>{ const r=await checkPin('輸入密碼打開遮罩',{allowAll:true}); if(!r) return; if(r.all) maskAllOpen=true; maskOpen.add(el); sel=groupExpand([el]); draw(); msg(r.all?'這堂課的遮罩都已解鎖':'已解鎖，可以拖開或刪除',2000); })();
   return true;
 }
 async function needPinFor(what){ if(!pinOf()&&!LS.get('maskPin',null)) return true; const P=pinOf(); if(!P){doc.extra.pin=LS.get('maskPin',null);} return !!(await checkPin('輸入密碼才能'+what)); }
