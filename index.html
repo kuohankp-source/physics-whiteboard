@@ -61,6 +61,7 @@ body.hidebars #dot{display:block}
 .sub .rec{color:#c62828;font-weight:700}
 #selbar{position:absolute;z-index:7;display:none;gap:2px;background:var(--bar);border-radius:12px;padding:4px;box-shadow:0 2px 10px rgba(0,0,0,.5)}
 #selbar button{font:inherit;font-size:14px;height:42px;border:0;border-radius:8px;background:transparent;color:var(--ink);padding:0 10px;cursor:pointer}
+#selbar button.on{background:var(--on);box-shadow:inset 0 0 0 2px var(--onb);font-weight:700}
 #selbar button:active{background:#dde}
 #thumbs{position:absolute;right:8px;top:8px;bottom:76px;width:300px;background:#f4f4f0;border-radius:16px;z-index:20;display:none;flex-direction:column;box-shadow:0 4px 24px rgba(0,0,0,.6)}
 #thumbs.open{display:flex}
@@ -233,7 +234,7 @@ input[type=file]{display:none}
 
 <!-- 選取工具列 -->
 <div id="selbar">
-  <button data-s="play" id="sPlay">▶ 播放</button><button data-s="copy">複製</button><button data-s="dup">建立副本</button><button data-s="up">上移一層</button><button data-s="down">下移一層</button><button data-s="invert" id="sInvert">反白</button><button data-s="dim" id="sDim">淡化</button><button data-s="del">刪除</button>
+  <button data-s="play" id="sPlay">▶ 播放</button><span id="sSpeed" style="display:none;align-items:center;gap:2px;border-left:1px solid #bbb;border-right:1px solid #bbb;padding:0 4px;margin:0 2px"><button data-sp="0.25">0.25×</button><button data-sp="0.5">0.5×</button><button data-sp="1">1×</button><button data-sp="2">2×</button></span><button data-s="copy">複製</button><button data-s="dup">建立副本</button><button data-s="up">上移一層</button><button data-s="down">下移一層</button><button data-s="invert" id="sInvert">反白</button><button data-s="dim" id="sDim">淡化</button><button data-s="del">刪除</button>
 </div>
 
 <!-- 彈出面板 -->
@@ -607,7 +608,7 @@ function drawPath(P,style,w,dash){if(!P.length)return;ctx.save();ctx.strokeStyle
 function placeSelbar(){
   const sb=$('selbar'), b=selBox();
   if(!b||tool!=='select'){sb.style.display='none';return;}
-  sb.style.display='flex'; {const m=sel.length===1&&mediaOf(sel[0]);$('sPlay').style.display=m?'':'none';if(m)$('sPlay').textContent=m.kind==='link'?'開啟連結':'▶ 播放';} $('sInvert').style.display=sel.some(e=>e.localName==='image'&&!mediaOf(e))?'':'none';
+  sb.style.display='flex'; {const m=sel.length===1&&mediaOf(sel[0]);$('sPlay').style.display=m?'':'none';$('sSpeed').style.display=m&&m.kind==='video'?'flex':'none';if(m&&m.kind==='video')syncSpeedBtns();if(m)$('sPlay').textContent=m.kind==='link'?'開啟連結':'▶ 播放';} $('sInvert').style.display=sel.some(e=>e.localName==='image'&&!mediaOf(e))?'':'none';$('sDim').style.display=sel.some(e=>!isMask(e)&&!mediaOf(e))?'':'none';
   const r=cv.getBoundingClientRect(), k=r.width/1920;
   const X=x=>r.left+(x*view.s+view.x)*k, Y=y=>r.top+(y*view.s+view.y)*k;
   let top=Y(b[3])+26, left=X(b[0]);
@@ -909,7 +910,13 @@ function cloneEls(els,off){
   const gm=new Map();
   return els.map(el=>{const n=el.cloneNode(true);n.setAttribute('id',uuid());const g=n.getAttribute('groupid');if(g){if(!gm.has(g))gm.set(g,uuid());n.setAttribute('groupid',gm.get(g));}if(off)transformEl(n,1,0,0,off,off);return n;});
 }
-$('selbar').querySelectorAll('button').forEach(b=>b.onclick=()=>selAction(b.dataset.s));
+$('selbar').querySelectorAll('button[data-s]').forEach(b=>b.onclick=()=>selAction(b.dataset.s));
+// ---------- 影片速度：選取影片就能選，存在檔案裡（customwb/data.json 的 speed，以物件 id 記） ----------
+const speedOf=el=>{const id=el&&el.getAttribute('id');return (id&&doc.extra.speed&&doc.extra.speed[id])||1;};
+function syncSpeedBtns(){const el=sel[0],r=speedOf(el);$('sSpeed').querySelectorAll('button').forEach(b=>b.classList.toggle('on',+b.dataset.sp===r));}
+function setSpeed(el,r){const id=el&&el.getAttribute('id');if(!id)return;const sp=doc.extra.speed||(doc.extra.speed={});if(r===1)delete sp[id];else sp[id]=r;dirty=true;unsaved=true;
+  const v=mediaOpen&&mediaOpen.el===el&&mediaVideo();if(v){v.defaultPlaybackRate=r;v.playbackRate=r;}syncSpeedBtns();}
+$('sSpeed').querySelectorAll('button').forEach(b=>b.onclick=e=>{e.stopPropagation();if(sel.length!==1)return;setSpeed(sel[0],+b.dataset.sp);msg(`這支影片之後都用 ${b.dataset.sp} 倍速播放（存檔後會記住）`,2200);});
 
 // ================= 頁面縮圖 =================
 function openThumbs(){
@@ -1094,7 +1101,8 @@ function ezBlob(){
     if(rec&&rec.silent&&n.startsWith(`customwb/rec/${rec.id}/`)) continue;
     list.push(en); }
   if(rec&&rec.silent&&rec.ops.length>1) list.push(...recFiles(rec));
-  const hasLinks=Object.values(doc.extra.links||{}).some(a=>a&&a.length)||Object.keys(media).length||doc.extra.pin;
+  if(doc.extra.speed){const ids=new Set([...doc.xml.querySelectorAll('[id]')].map(e=>e.getAttribute('id')));for(const k of Object.keys(doc.extra.speed))if(!ids.has(k))delete doc.extra.speed[k];}
+  const hasLinks=Object.values(doc.extra.links||{}).some(a=>a&&a.length)||Object.keys(media).length||doc.extra.pin||Object.keys(doc.extra.speed||{}).length;
   if(hasLinks) list.push(stored('customwb/data.json',new TextEncoder().encode(JSON.stringify(doc.extra))));
   return writeZip(list);
 }
@@ -1159,7 +1167,7 @@ async function playMedia(el){ const m=mediaOf(el); if(!m) return; if(m.kind==='l
   if(m.kind==='html'){ const f=document.createElement('iframe'); f.setAttribute('sandbox','allow-scripts allow-forms allow-pointer-lock'); f.srcdoc=noZoomHtml(new TextDecoder().decode(u8)); body.appendChild(f); }
   else { url=URL.createObjectURL(new Blob([u8],{type:m.mime||(m.kind==='img'?'image/gif':'video/mp4')}));
     if(m.kind==='img'){ const i=document.createElement('img'); i.src=url; body.appendChild(i); }
-    else { const v=document.createElement('video'); v.src=url; v.controls=true; v.autoplay=!stepOn; v.loop=loopOn; v.playsInline=true; v.disablePictureInPicture=true; v.setAttribute('controlsList','nofullscreen noremoteplayback nodownload'); body.appendChild(v); watchFps(v); } }
+    else { const v=document.createElement('video'); v.src=url; v.controls=true; v.autoplay=!stepOn; v.loop=loopOn; v.playsInline=true; v.disablePictureInPicture=true; {const r=speedOf(el);v.defaultPlaybackRate=r;v.playbackRate=r;v.addEventListener('loadedmetadata',()=>{v.playbackRate=speedOf(el);});v.addEventListener('ratechange',()=>{if(v.playbackRate!==speedOf(el)&&v.readyState>0)setSpeed(el,v.playbackRate);});} v.setAttribute('controlsList','nofullscreen noremoteplayback nodownload'); body.appendChild(v); watchFps(v); } }
   mediaOpen={el,page:doc.pages[cur],url}; const L=$('mediaLayer'); L.style.display='block'; $('mStep').style.display=$('mLoop').style.display=mediaVideo()?'':'none'; $('mLoop').classList.toggle('on',loopOn); setStep(stepOn&&!!mediaVideo()); sel=[]; draw();
 }
 function closeMedia(){ if(!mediaOpen) return; const L=$('mediaLayer'); L.style.display='none'; L.classList.remove('big','step'); $('mBig').textContent='⛶ 放大'; L.querySelector('.mbody').innerHTML=''; if(mediaOpen.url) URL.revokeObjectURL(mediaOpen.url); mediaOpen=null; }
