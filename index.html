@@ -170,6 +170,7 @@ input[type=file]{display:none}
   <button data-m="png">匯出這一頁（PNG 圖片）</button>
   <button data-m="pdf">匯出全部頁（PDF）</button>
   <button data-m="new">新白板</button>
+  <button data-m="history">找回自動暫存…</button>
 </div>
 <div class="pop sub" id="sub-ins">
   <label>插入圖片<input type="file" id="imgIn"></label>
@@ -323,6 +324,9 @@ function setZoomLock(v){zoomLocked=v;LS.set('zoomLock',v);zoomLabel();const b=do
 // 雙指以上在頁面上移動時，不讓瀏覽器自己縮放（白板自己的雙指縮放走 pointer 事件，不受影響）
 document.addEventListener('touchmove',e=>{if(e.touches.length>1&&e.cancelable)e.preventDefault();},{passive:false});
 document.addEventListener('gesturestart',e=>e.preventDefault());
+// 瀏覽器被放大（雙指捏開＋Chrome 強制縮放、縮放比例改變）：工具列反向縮放維持原大小；按橘色鍵用「重新進入全螢幕」把放大倍率歸零。
+// 不再重新載入（Chrome 重新載入會保留放大倍率，而且重載有讓暫存被舊內容蓋掉的風險）。
+try{history.scrollRestoration='manual';}catch(e){}
 const zoomGuard=(()=>{
   const vv=window.visualViewport, dpr0=devicePixelRatio, w0=screen.width;
   const zoomed=()=>!!((vv&&vv.scale>1.02)||(screen.width===w0&&Math.abs(devicePixelRatio-dpr0)>0.01));
@@ -331,23 +335,23 @@ const zoomGuard=(()=>{
     if(vv&&vv.scale>1.02){ // 讓工具列跟著看得到的區域，並維持原本大小
       Object.assign(hud.style,{left:vv.offsetLeft+'px',top:vv.offsetTop+'px',width:vv.width*vv.scale+'px',height:vv.height*vv.scale+'px',transform:`scale(${1/vv.scale})`});
     } else Object.assign(hud.style,{left:'0',top:'0',width:'100%',height:'100%',transform:''});
-    document.getElementById('zoomFix').style.display=zoomed()?'block':'none';
+    const f=document.getElementById('zoomFix'); if(f) f.style.display=zoomed()?'block':'none';
   }
+  const wait=ms=>new Promise(r=>setTimeout(r,ms));
   async function fix(){
-    // 1. 先試著把網頁縮放設定重設一次（不必重新載入）
-    const m=document.querySelector('meta[name=viewport]'),c=m.content;
-    m.content='width=device-width,initial-scale=1.0001,minimum-scale=1,maximum-scale=1,user-scalable=no';
-    await new Promise(r=>setTimeout(r,60)); m.content=c; await new Promise(r=>setTimeout(r,350));
-    if(!zoomed()){place();msg('已恢復原狀',1500);return;}
-    // 2. 還是放大：先暫存，再重新載入，回到同一頁
-    if(typeof rec!=='undefined'&&rec&&!rec.silent) return msg('正在錄音記錄，請先停止錄音記錄再恢復',3500);
-    const b=document.getElementById('zoomFix'); b.textContent='恢復中…';
-    try{ dirty=true; await autoSave(); }catch(e){}
-    LS.set('zoomfix',{page:cur,unsaved,at:Date.now()});
-    exiting=true; location.reload();
+    const d=document, el=d.documentElement, b=d.getElementById('zoomFix'); b.textContent='恢復中…';
+    // 1. 重設網頁縮放設定
+    const m=d.querySelector('meta[name=viewport]'),c=m.content;
+    m.content='width=device-width,initial-scale=1.0001,minimum-scale=1,maximum-scale=1,user-scalable=no'; await wait(60); m.content=c; await wait(300);
+    // 2. 重新進入全螢幕：Chrome 進入全螢幕時會把放大倍率歸零
+    if(zoomed()){ try{ if(d.fullscreenElement||d.webkitFullscreenElement){ await (d.exitFullscreen||d.webkitExitFullscreen).call(d); await wait(300); }
+        const f=el.requestFullscreen||el.webkitRequestFullscreen; if(f) await f.call(el); }catch(e){} await wait(600); }
+    b.textContent='畫面被放大了，按這裡恢復原狀'; place();
+    if(!zoomed()) msg('已恢復原狀',1500);
+    else modal('<h3>還是放大的</h3><p>白板系統層的放大（例如 Android「放大」功能、BenQ 浮動工具）App 改不了。請試：<br>1. 用兩指捏合縮小畫面；<br>2. 如果開著 BenQ 浮動選單的「筆」，先切回「手指」或關掉；<br>3. 存檔後「離開白板」再重開。<br><br>筆記每 2 分鐘都有留暫存，可以從「檔案 → 找回自動暫存」找回。</p>',[['知道了']]);
   }
   if(vv){vv.addEventListener('resize',place);vv.addEventListener('scroll',place);}
-  addEventListener('resize',place); setInterval(place,1500);
+  addEventListener('resize',place); setInterval(place,1000);
   document.addEventListener('DOMContentLoaded',place);
   return {zoomed,fix,place};
 })();
@@ -1044,6 +1048,7 @@ const MENU={
   pages:()=>openThumbs(),
   new:()=>{modal('<h3>開新白板？</h3><p>目前的內容如果還沒存檔會不見。</p>',[['取消'],['開新白板',()=>{doc=blankDoc();resetState();dirty=false;unsaved=false;},1]]);},
   diag:showDiag,
+  history:openHistory,
   exit:exitApp,
   masklock:maskSettings,
 };
@@ -1051,7 +1056,7 @@ const MENU={
 function exitApp(){
   closePops();
   if(rec&&!rec.silent) return msg('正在錄音記錄，請先停止錄音記錄再離開',3500);
-  const go=()=>{ exiting=true; idbDel('auto'); lockAll();
+  const go=()=>{ exiting=true; archiveAuto(); lockAll();
     try{window.close();}catch(e){}
     setTimeout(()=>{ exiting=false; const d=document; if(d.fullscreenElement||d.webkitFullscreenElement){(d.exitFullscreen||d.webkitExitFullscreen).call(d).catch?.(()=>{});}
       modal('<h3>可以離開了</h3><p>這台裝置不允許網頁自己關閉。請按白板的<b>首頁鍵</b>離開。</p>',[['好']]); },500); };
@@ -1109,7 +1114,7 @@ function ezBlob(){
 async function saveEz(){
   if(window.__wbTest) return msg('壓力測試進行中，不能存檔（測試用的是副本）',3500);
   try{ const t0=performance.now(), eb=ezBlob(); window.__wbPerf&&__wbPerf.set('save',performance.now()-t0);
-    if(await deliver(eb,`${base()}_${stamp()}.ezwrite`,'EZWrite 檔',{'application/octet-stream':['.ezwrite']})){dirty=false;unsaved=false;idbDel('auto');return true;} }
+    if(await deliver(eb,`${base()}_${stamp()}.ezwrite`,'EZWrite 檔',{'application/octet-stream':['.ezwrite']})){dirty=false;unsaved=false;archiveAuto();return true;} }
   catch(err){msg('存檔失敗：'+err.message,5000);}
   return false;
 }
@@ -1664,27 +1669,41 @@ const idbImg=(src,u8)=>idbPut('img:'+src,u8);
 async function idbClearRec(){const ks=await idbKeys()||[];for(const k of ks)if(String(k).startsWith('rec'))await idbDel(k);}
 // 自動暫存要連影片（EZWrite 原生 videos/）一起存，否則恢復後影片會不見
 const AUTO_KEEP=/^(images|videos|customwb\/media)\/./;
-const autoSave=async()=>{ if(!dirty||rp||window.__wbTest) return; dirty=false;
+const autoSaveOnce=async()=>{ if(!dirty||rp||window.__wbTest) return; dirty=false;
   const t0=performance.now(); const xs=ser(doc.xml.documentElement); window.__wbPerf&&__wbPerf.set('save',performance.now()-t0);
   // 原檔的圖片第一次也存進去，之後只存新圖片
   for(const [n,en] of doc.entries){ if(!AUTO_KEEP.test(n)||doc.savedImgs?.has(n)) continue; (doc.savedImgs||(doc.savedImgs=new Set())).add(n); await idbImg(n,await entryData(en)); }
-  await idbPut('auto',{name:doc.name,xml:xs,extra:doc.extra,imgs:[...doc.entries.keys()].filter(n=>AUTO_KEEP.test(n)),at:Date.now()});
+  const A={name:doc.name,xml:xs,extra:JSON.parse(JSON.stringify(doc.extra||{})),imgs:[...doc.entries.keys()].filter(n=>AUTO_KEEP.test(n)),at:Date.now(),page:cur};
+  if(autoSaveOnce.lastDoc!==doc){ const prev=await idbGet('auto'); if(prev&&prev.xml&&prev.xml!==xs) await histPut(prev); autoSaveOnce.lastDoc=doc; }
+  await idbPut('auto',A);
+  if(Date.now()-(autoSaveOnce.lastHist||0)>120000){ autoSaveOnce.lastHist=Date.now(); await histPut(A); }
 };
+// 一次只跑一個自動暫存，照順序寫入（避免慢的舊暫存晚寫入，把新的蓋掉）
+let autoChain=Promise.resolve();
+const autoSave=()=>(autoChain=autoChain.then(autoSaveOnce).catch(e=>console.warn('自動暫存失敗',e)));
+// ---- 暫存歷史：每 2 分鐘留一份（只存內容，圖片共用），保留最近 60 份；離開、開別的檔、按「不要」都不會刪 ----
+async function histPut(A){ const strokes=(A.xml.match(/<polyline/g)||[]).length; if(!strokes) return; // 沒有手寫就不必留（原檔還在）
+  await idbPut('hist:'+A.at,Object.assign({},A,{pages:(A.xml.match(/<page[\s>]/g)||[]).length,strokes}));
+  const ks=((await idbKeys())||[]).filter(k=>String(k).startsWith('hist:')).sort(); for(const k of ks.slice(0,Math.max(0,ks.length-60))) await idbDel(k); }
+async function archiveAuto(){ const a=await idbGet('auto'); if(a&&a.xml) await histPut(a); await idbDel('auto'); }
+async function loadSnapshot(a){ const entries=new Map();for(const n of a.imgs||[]){const u8=await idbGet('img:'+n);if(u8)entries.set(n,stored(n,u8));}
+  doc=await docFromEntries(entries,a.name,a.xml);doc.extra=a.extra||doc.extra;resetState();unsaved=true;dirty=true;if(a.page)gotoPage(Math.min(a.page,doc.pages.length-1)); }
+async function openHistory(){ closePops(); dirty=true; await autoSave();
+  const ks=((await idbKeys())||[]).filter(k=>String(k).startsWith('hist:')).sort().reverse(); const list=[]; for(const k of ks){const h=await idbGet(k); if(h&&h.xml) list.push([k,h]);}
+  if(!list.length) return msg('還沒有自動暫存的紀錄',2500);
+  const rows=list.map(([k,h],i)=>`<button class="hrow" data-i="${i}" style="display:flex;justify-content:space-between;gap:12px;width:100%;padding:10px 12px;border:0;border-radius:8px;background:#e8e8e2;margin:4px 0;font:inherit;font-size:16px;text-align:left"><span>${new Date(h.at).toLocaleString()}</span><span>${esc(h.name)}・${h.pages} 頁・筆跡 ${h.strokes}</span></button>`).join('');
+  modal(`<h3>找回自動暫存</h3><p>每 2 分鐘留一份，最新的在最上面。點一份就會載入（目前的內容也已經先留一份）。</p><div style="max-height:55vh;overflow:auto">${rows}</div>`,[['取消']]);
+  document.querySelectorAll('.hrow').forEach(b=>b.onclick=async()=>{ const h=list[+b.dataset.i][1]; closeModal(); await loadSnapshot(h); msg(`已載入 ${new Date(h.at).toLocaleTimeString()} 的暫存，記得存檔`,3500); }); }
+
 setInterval(autoSave,20000); window.__wbFlushAutosave=autoSave;
 async function checkRestore(){
-  // 按「恢復原狀」重新載入後：直接回到剛才的內容與頁碼，不再詢問
-  const zf=LS.get('zoomfix',null);
-  if(zf){ LS.set('zoomfix',null); const a=await idbGet('auto');
-    if(a&&a.xml&&Date.now()-zf.at<120000){ const entries=new Map();for(const n of a.imgs){const u8=await idbGet('img:'+n);if(u8)entries.set(n,stored(n,u8));}
-      doc=await docFromEntries(entries,a.name,a.xml);doc.extra=a.extra||doc.extra;resetState();unsaved=!!zf.unsaved;gotoPage(zf.page||0);msg('已恢復原狀',2000);return; } }
   const meta=await idbGet('recMeta');
   if(meta){ const ops=await idbGet('recOps')||[]; const ks=(await idbKeys()||[]).filter(k=>String(k).startsWith('recChunk')).sort((a,b)=>parseInt(a.slice(8))-parseInt(b.slice(8)));
     const chunks=[];for(const k of ks)chunks.push(await idbGet(k));
     modal(`<h3>上次的上課記錄沒有存到</h3><p>${esc(meta.name)}，開始於 ${new Date(meta.startedAt).toLocaleString()}，錄音 ${chunks.length*10} 秒左右。要存下來嗎？</p>`,[['不要了',()=>{idbClearRec();}],['存下來',()=>{(async()=>{const blob=await buildRecPackage({startXml:meta.startXml,startedAt:meta.startedAt,ops,chunks,mime:meta.mime,duration:ops.length?ops[ops.length-1].t:0});if(await deliver(blob,`${meta.name}_上課記錄_救回.wbrec`,'上課記錄',{'application/octet-stream':['.wbrec']}))idbClearRec();})();},1]]);
     return; }
   const a=await idbGet('auto');
-  if(a&&a.xml){ modal(`<h3>找到沒有存檔的內容</h3><p>${esc(a.name)}（${new Date(a.at).toLocaleString()} 自動暫存）。要恢復嗎？</p>`,[['不要',()=>{idbDel('auto');}],['恢復',()=>{(async()=>{const entries=new Map();for(const n of a.imgs){const u8=await idbGet('img:'+n);if(u8)entries.set(n,stored(n,u8));}
-      doc=await docFromEntries(entries,a.name,a.xml);doc.extra=a.extra||doc.extra;resetState();unsaved=true;msg('已恢復，記得存檔');})();},1]]); }
+  if(a&&a.xml){ modal(`<h3>找到沒有存檔的內容</h3><p>${esc(a.name)}（${new Date(a.at).toLocaleString()} 自動暫存）。要恢復嗎？</p>`,[['不要（之後還能從「檔案 → 找回自動暫存」找回）',()=>{archiveAuto();}],['恢復',()=>{(async()=>{await loadSnapshot(a);msg('已恢復，記得存檔');})();},1]]); }
 }
 
 // ================= 測試資訊 =================
