@@ -172,6 +172,7 @@ input[type=file]{display:none}
   <button data-m="pdf">匯出全部頁（PDF）</button>
   <button data-m="new">新白板</button>
   <button data-m="history">找回自動暫存…</button>
+  <button data-m="encsave">加密存檔（開啟要密碼）…</button>
 </div>
 <div class="pop sub" id="sub-ins">
   <label>插入圖片<input type="file" id="imgIn"></label>
@@ -435,9 +436,11 @@ async function docFromEntries(entries,name,xmlText){
 async function openFile(file){
   try{
     msg('開啟中…',20000);
-    const entries=await readZip(await file.arrayBuffer());
+    let buf=await file.arrayBuffer(), enc=null;
+    if(isEncFile(buf)){ msg('這個檔案有密碼',1500); const r=await decryptAsk(buf,file.name); if(!r) return msg('沒有開啟（需要密碼）',2500); buf=r.buf; enc=r.enc; }
+    const entries=await readZip(buf);
     if(rec) stopRec(true);
-    doc=await docFromEntries(entries,file.name);
+    doc=await docFromEntries(entries,file.name); doc.enc=enc;
     resetState(); dirty=false; unsaved=false; diag.open=`${file.name}（${doc.pages.length} 頁）`;
     msg(`已開啟 ${file.name}，共 ${doc.pages.length} 頁`);
   }catch(err){msg('開檔失敗：'+err.message,5000);}
@@ -1056,6 +1059,7 @@ const MENU={
   new:()=>{modal('<h3>開新白板？</h3><p>目前的內容如果還沒存檔會不見。</p>',[['取消'],['開新白板',()=>{doc=blankDoc();resetState();dirty=false;unsaved=false;},1]]);},
   diag:showDiag,
   history:openHistory,
+  encsave:encSave,
   exit:exitApp,
   masklock:maskSettings,
 };
@@ -1118,9 +1122,46 @@ function ezBlob(){
   if(hasLinks) list.push(stored('customwb/data.json',new TextEncoder().encode(JSON.stringify(doc.extra))));
   return writeZip(list);
 }
+// ================= 加密檔 =================
+// 格式：開頭 "KZWBENC1" 8 bytes ＋ salt 16 ＋ iv 12 ＋ AES-GCM 加密後的整個 .ezwrite（zip）。金鑰由 4 位數密碼經 PBKDF2-SHA256 30 萬次產生。
+const ENC_MAGIC='KZWBENC1', ENC_ITER=300000;
+const isEncFile=buf=>buf.byteLength>36&&new TextDecoder().decode(new Uint8Array(buf,0,8))===ENC_MAGIC;
+async function encKey(pin,salt){ const base=await crypto.subtle.importKey('raw',new TextEncoder().encode(pin),'PBKDF2',false,['deriveKey']);
+  return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:ENC_ITER,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['encrypt','decrypt']); }
+async function encryptBlob(blob,enc){ const iv=crypto.getRandomValues(new Uint8Array(12));
+  const ct=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},enc.key,await blob.arrayBuffer()));
+  return new Blob([new TextEncoder().encode(ENC_MAGIC),enc.salt,iv,ct],{type:'application/octet-stream'}); }
+let encFails=0, encWait=0;
+async function decryptAsk(buf,name){
+  const u=new Uint8Array(buf), salt=u.slice(8,24), iv=u.slice(24,36), ct=u.subarray(36);
+  for(let i=0;;i++){
+    if(Date.now()<encWait){ msg(`輸入錯誤太多次，請 ${Math.ceil((encWait-Date.now())/1000)} 秒後再試`,2500); return null; }
+    const r=await askPin(i?'密碼錯誤，請再輸入一次':'這個檔案有密碼'); if(!r) return null;
+    msg('解密中…',8000);
+    try{ const key=await encKey(r.pin,salt); const pt=await crypto.subtle.decrypt({name:'AES-GCM',iv},key,ct); encFails=0; return {buf:pt,enc:{key,salt}}; }
+    catch(e){ shakePad(); if(++encFails>=5){ encFails=0; encWait=Date.now()+30000; msg('輸入錯誤太多次，30 秒後再試',3000); return null; } }
+  }
+}
+async function encSave(){
+  closePops(); if(window.__wbTest) return msg('壓力測試進行中，不能存檔',3000);
+  const a=await askPin('設定這個檔案的密碼（4 位數）'); if(!a) return;
+  const b=await askPin('再輸入一次確認'); if(!b) return;
+  if(a.pin!==b.pin){ shakePad(); return msg('兩次密碼不一樣，沒有存檔',3000); }
+  msg('加密中…',8000);
+  try{ const salt=crypto.getRandomValues(new Uint8Array(16)), enc={key:await encKey(a.pin,salt),salt};
+    const eb=await encryptBlob(ezBlob(),enc); const nm=base().replace(/_加密$/,'')+'_加密.ezwrite';
+    if(await deliver(eb,nm,'加密白板檔',{'application/octet-stream':['.ezwrite']})){
+      const oldName=doc.name; doc.enc=enc; if(!/_加密/.test(doc.name)) doc.name=nm; dirty=false; unsaved=false;
+      // 這份內容之前留下的暫存與歷史（沒加密）一起刪掉，免得不用密碼就能找回
+      const a0=await idbGet('auto'); if(a0&&(a0.name===oldName||a0.name===doc.name)) await idbDel('auto');
+      for(const k of ((await idbKeys())||[]).filter(k=>String(k).startsWith('hist:'))){ const h=await idbGet(k); if(h&&(h.name===oldName||h.name===doc.name)) await idbDel(k); }
+      msg('已加密存檔。之後這個檔案要輸入密碼才能開；原本的檔案沒有變動',5000); } }
+  catch(err){ msg('加密存檔失敗：'+err.message,5000); }
+}
 async function saveEz(){
   if(window.__wbTest) return msg('壓力測試進行中，不能存檔（測試用的是副本）',3500);
-  try{ const t0=performance.now(), eb=ezBlob(); window.__wbPerf&&__wbPerf.set('save',performance.now()-t0);
+  try{ const t0=performance.now(); let eb=ezBlob(); window.__wbPerf&&__wbPerf.set('save',performance.now()-t0);
+    if(doc.enc) eb=await encryptBlob(eb,doc.enc); // 加密檔存檔時照樣加密
     if(await deliver(eb,`${base()}_${stamp()}.ezwrite`,'EZWrite 檔',{'application/octet-stream':['.ezwrite']})){dirty=false;unsaved=false;archiveAuto();return true;} }
   catch(err){msg('存檔失敗：'+err.message,5000);}
   return false;
@@ -1685,7 +1726,7 @@ const idbImg=(src,u8)=>idbPut('img:'+src,u8);
 async function idbClearRec(){const ks=await idbKeys()||[];for(const k of ks)if(String(k).startsWith('rec'))await idbDel(k);}
 // 自動暫存要連影片（EZWrite 原生 videos/）一起存，否則恢復後影片會不見
 const AUTO_KEEP=/^(images|videos|customwb\/media)\/./;
-const autoSaveOnce=async()=>{ if(!dirty||rp||window.__wbTest) return; dirty=false;
+const autoSaveOnce=async()=>{ if(!dirty||rp||window.__wbTest||doc.enc) return; dirty=false; // 加密檔不暫存（暫存沒有加密，會讓人不用密碼就看到內容）
   const t0=performance.now(); const xs=ser(doc.xml.documentElement); window.__wbPerf&&__wbPerf.set('save',performance.now()-t0);
   // 原檔的圖片第一次也存進去，之後只存新圖片
   for(const [n,en] of doc.entries){ if(!AUTO_KEEP.test(n)||doc.savedImgs?.has(n)) continue; (doc.savedImgs||(doc.savedImgs=new Set())).add(n); await idbImg(n,await entryData(en)); }
