@@ -125,6 +125,11 @@ body.hidebars #dot{display:block}
 #mediaLayer .mstep{display:none}
 #mediaLayer.step .mstep{display:inline-block}
 body.snapping #mediaLayer,body.snapping #stepTap{pointer-events:none}body.snapping #mediaLayer .mbar{pointer-events:auto}
+#mediaLayer.idle{visibility:hidden;pointer-events:none}
+#mediaLayer iframe.parked{position:absolute;left:0;top:0;visibility:hidden;pointer-events:none}
+#frzBar{position:absolute;z-index:10;display:none;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+#frzBar button{font:inherit;font-size:17px;height:46px;padding:0 14px;border:0;border-radius:10px;background:#f4f4f0;color:#111;box-shadow:0 2px 8px rgba(0,0,0,.5);white-space:nowrap}
+#frzBar #fGo{background:#ffd54f;font-weight:700}
 #stepTap{position:absolute;inset:0;display:none;z-index:2;cursor:pointer}
 #mediaLayer.step #stepTap{display:block}
 #stepInfo{position:absolute;left:10px;bottom:10px;z-index:3;display:none;background:rgba(0,0,0,.6);color:#fff;font-size:16px;padding:4px 10px;border-radius:8px}
@@ -277,7 +282,8 @@ input[type=file]{display:none}
 
 <div id="modal"><div class="box" id="mbox"></div></div>
 <div id="msg"></div>
-<div id="mediaLayer"><div class="mbar"><button id="mPrev" class="mstep">◀ 上一格</button><button id="mNext" class="mstep">下一格 ▶</button><button id="mSize" class="mstep">每次 1 格</button><button id="mFrame" title="把這一格變成圖片放在影片上，並複製起來可以貼到別頁">📷 這一格</button><button id="mLoop" title="循環播放：播完自動從頭再播">🔁 循環</button><button id="mStep" title="逐格播放：按一下畫面動一格">逐格</button><button id="mBig">⛶ 放大</button><button id="mClose">✕ 關閉</button></div><div class="mbody"></div><div id="stepTap"></div><div id="stepInfo"></div></div>
+<div id="mediaLayer" class="idle"><div class="mbar"><button id="mFreeze" title="停在這一刻，直接用筆在上面做記號">✏️ 停格標記</button><button id="mPrev" class="mstep">◀ 上一格</button><button id="mNext" class="mstep">下一格 ▶</button><button id="mSize" class="mstep">每次 1 格</button><button id="mFrame" title="把這一格變成圖片放在影片上，並複製起來可以貼到別頁">📷 這一格</button><button id="mShot" title="把現在的樣子複製起來，到別頁貼上">📷 複製畫面</button><button id="mReset" title="重新載入，回到最初的樣子">↺ 重來</button><button id="mLoop" title="循環播放：播完自動從頭再播">🔁 循環</button><button id="mStep" title="逐格播放：按一下畫面動一格">逐格</button><button id="mBig">⛶ 放大</button><button id="mClose">✕ 關閉</button></div><div class="mbody"></div><div id="stepTap"></div><div id="stepInfo"></div></div>
+<div id="frzBar"><button id="fGo">▶ 繼續操作</button><button id="fClear">清除標記</button><button id="fCopy">📷 複製（含標記）</button><button id="fPage">放到新的一頁</button><button id="fEnd">✕ 關閉</button></div>
 <div id="pinpad"><h4 id="pinTitle">輸入密碼</h4><div class="dots" id="pinDots"></div><div class="keys" id="pinKeys"></div><label id="pinAllL"><input type="checkbox" id="pinAll"> 這堂課全部遮罩都解鎖</label></div>
 <div id="recdot">● 記錄中 00:00</div>
 <div id="replaybar"><button id="rPlay">▶</button><input type="range" id="rpos" min="0" max="1000" value="0"><span id="rtime">0:00 / 0:00</span><button id="rSpeed">1x</button><button id="rClose">關閉</button></div>
@@ -307,7 +313,7 @@ let dirty=false;
 const diag={contact:0,types:new Set()};
 let palmSize=LS.get('palm',40);
 
-function msg(t,ms=2600){const m=$('msg');m.textContent=t;m.style.display='block';clearTimeout(msg.t);msg.t=setTimeout(()=>m.style.display='none',ms);}
+function msg(t,ms=2600){const m=$('msg'),low=$('frzBar').style.display==='flex'||!$('mediaLayer').classList.contains('idle');m.style.top=low?'auto':'';m.style.bottom=low?'84px':'';/* 播放器開著時移到下面，不擋上方按鈕 */m.textContent=t;m.style.display='block';clearTimeout(msg.t);msg.t=setTimeout(()=>m.style.display='none',ms);}
 
 // ================= 版面 =================
 function fit(){const s=Math.min(innerWidth/1920,innerHeight/1080);for(const c of [cv,$('hl')]){c.style.width=1920*s+'px';c.style.height=1080*s+'px';}}
@@ -318,7 +324,56 @@ addEventListener('resize',fit);fit();
 // Android 系統的「放大」無障礙功能網頁偵測不到，要到白板的設定關掉。
 const NOZOOM_HEAD='<meta name="viewport" content="width=device-width,initial-scale=1,minimum-scale=1,maximum-scale=1,user-scalable=no"><style>html,body{touch-action:pan-x pan-y}</style>';
 // 放在 <head> 後面（不放在 <!DOCTYPE> 前面，免得動畫變成相容模式、版面跑掉）
-const noZoomHtml=h=>{const m=h.match(/<head(\s[^>]*)?>/i)||h.match(/<!doctype[^>]*>/i);return m?h.slice(0,m.index+m[0].length)+NOZOOM_HEAD+h.slice(m.index+m[0].length):NOZOOM_HEAD+h;};
+// 放進操作裝置（HTML）裡的小程式：讓白板可以停住它、抓它當下的畫面。操作裝置跑在隔離的 iframe，外面讀不到，只能由它自己畫好傳出來
+function mediaAgent(){
+  const W=window, perf0=performance.now.bind(performance), date0=Date.now.bind(Date), raf0=W.requestAnimationFrame.bind(W), st0=W.setTimeout.bind(W), si0=W.setInterval.bind(W);
+  let paused=false, at=0, off=0, n=0, q=new Map(), run=null, asked=false, late=[], anims=[], vids=[];
+  // 停住時時間也停住，繼續後動畫接著走、不會跳一大段
+  performance.now=()=>(paused?at:perf0())-off; Date.now=()=>Math.round(date0()-off-(paused?perf0()-at:0));
+  const ask=()=>{ if(!asked&&!paused&&q.size){ asked=true; raf0(ts=>{ asked=false; if(paused) return; run=q; q=new Map(); for(const [id,f] of run){ run.delete(id); try{f(ts-off);}catch(e){ st0(()=>{throw e;}); } } run=null; ask(); }); } };
+  W.requestAnimationFrame=f=>{ q.set(++n,f); ask(); return n; };
+  W.cancelAnimationFrame=id=>{ q.delete(id); if(run) run.delete(id); };
+  W.setInterval=(f,ms,...a)=>typeof f==='function'?si0(()=>{ if(!paused) f(...a); },ms):si0(f,ms);
+  W.setTimeout=(f,ms,...a)=>{ if(typeof f!=='function') return st0(f,ms); const id=st0(()=>{ if(paused) late.push([id,()=>f(...a)]); else f(...a); },ms); return id; };
+  const ct0=W.clearTimeout.bind(W); W.clearTimeout=id=>{ late=late.filter(x=>x[0]!==id); ct0(id); };
+  function pause(v){ if(v===paused) return;
+    if(v){ at=perf0(); paused=true; anims=document.getAnimations().filter(a=>a.playState==='running'); anims.forEach(a=>a.pause()); vids=[...document.querySelectorAll('video,audio')].filter(m=>!m.paused); vids.forEach(m=>m.pause()); }
+    else { off+=perf0()-at; paused=false; anims.forEach(a=>{try{a.play();}catch(e){}}); vids.forEach(m=>m.play().catch(()=>{})); const l=late; late=[]; l.forEach(x=>st0(x[1],0)); ask(); } }
+  const gc=HTMLCanvasElement.prototype.getContext; // 3D 畫布要保留內容才截得到
+  HTMLCanvasElement.prototype.getContext=function(t,o){ return gc.call(this,t,/webgl/.test(t)?Object.assign({},o,{preserveDrawingBuffer:true}):o); };
+  async function shot(){
+    const w=innerWidth, h=innerHeight, k=Math.min(3,Math.max(2,devicePixelRatio||1),2560/w), out=document.createElement('canvas'); out.width=Math.round(w*k); out.height=Math.round(h*k);
+    const g=out.getContext('2d'), bg=e=>{const c=getComputedStyle(e).backgroundColor;return /^rgba\(.*, 0\)$|^transparent$/.test(c)?'':c;};
+    g.fillStyle=bg(document.documentElement)||(document.body&&bg(document.body))||'#000'; g.fillRect(0,0,out.width,out.height);
+    if(typeof W.wbSnapshot==='function'){ const c=await W.wbSnapshot(); g.drawImage(c,0,0,out.width,out.height); return out; }
+    try{
+      const src=document.documentElement, cl=src.cloneNode(true), all=(r,s)=>[...r.querySelectorAll(s)];
+      const A=all(src,'*'), B=all(cl,'*');
+      A.forEach((a,i)=>{ const b=B[i], t=a.localName; try{
+        if(t==='canvas'){ if(a.width&&a.height){ b.style.backgroundImage=`url(${a.toDataURL()})`; b.style.backgroundSize='100% 100%'; b.style.backgroundOrigin='content-box'; b.style.backgroundRepeat='no-repeat'; } }
+        else if(t==='img'||t==='video'){ const iw=a.naturalWidth||a.videoWidth, ih=a.naturalHeight||a.videoHeight; if(iw&&!/^data:/.test(a.src)){ const c=document.createElement('canvas'); c.width=iw; c.height=ih; c.getContext('2d').drawImage(a,0,0); b.removeAttribute('srcset'); if(t==='img') b.setAttribute('src',c.toDataURL()); else b.setAttribute('poster',c.toDataURL()); } }
+        else if(t==='input'){ b.setAttribute('value',a.value); a.checked?b.setAttribute('checked',''):b.removeAttribute('checked'); }
+        else if(t==='textarea') b.textContent=a.value;
+        else if(t==='option'){ a.selected?b.setAttribute('selected',''):b.removeAttribute('selected'); }
+        if(a.scrollTop||a.scrollLeft) if(a!==document.body) [...b.children].forEach(c=>{c.style.translate=`${-a.scrollLeft}px ${-a.scrollTop}px`;});
+      }catch(e){} });
+      let css=''; for(const sh of document.styleSheets) try{ for(const r of sh.cssRules) css+=r.cssText+'\n'; }catch(e){}
+      all(cl,'script,style,link,meta,noscript').forEach(e=>e.remove());
+      const st=document.createElement('style'); st.textContent=css.replace(/:root\b/g,'html')+'\nbutton:not([data-wb-keep]),[data-wb-hide]{visibility:hidden!important}*{animation-play-state:paused!important;transition:none!important}'; (cl.querySelector('head')||cl).appendChild(st);
+      if(scrollX||scrollY) cl.style.translate=`${-scrollX}px ${-scrollY}px`;
+      const xml=`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><foreignObject x="0" y="0" width="${w}" height="${h}">${new XMLSerializer().serializeToString(cl)}</foreignObject></svg>`;
+      const im=new Image(); im.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(xml); await im.decode(); g.drawImage(im,0,0,out.width,out.height); g.getImageData(0,0,1,1); return out;
+    }catch(e){ // 整頁轉不出來時，至少把畫布照位置疊起來
+      const o2=document.createElement('canvas'); o2.width=out.width; o2.height=out.height; const x=o2.getContext('2d'); x.fillStyle='#000'; x.fillRect(0,0,o2.width,o2.height); let ok=false;
+      for(const c of document.querySelectorAll('canvas')){ const r=c.getBoundingClientRect(); if(r.width&&r.height){ x.drawImage(c,r.left*k,r.top*k,r.width*k,r.height*k); ok=true; } }
+      if(!ok) throw e; return o2; }
+  }
+  addEventListener('message',async e=>{ if(e.source!==parent||!e.data||!e.data.wb) return; const d=e.data;
+    if(d.wb==='pause') pause(true); else if(d.wb==='resume') pause(false);
+    else if(d.wb==='shot'){ try{ const c=await shot(), b=await new Promise(r=>c.toBlob(r,'image/png')), buf=await b.arrayBuffer(); parent.postMessage({wb:'shot',id:d.id,buf},'*',[buf]); }catch(err){ parent.postMessage({wb:'shot',id:d.id,err:String(err&&err.message||err)},'*'); } } });
+}
+const MEDIA_HEAD=NOZOOM_HEAD+'<script>('+mediaAgent+')()<\/script>';
+const noZoomHtml=h=>{const m=h.match(/<head(\s[^>]*)?>/i)||h.match(/<!doctype[^>]*>/i);return m?h.slice(0,m.index+m[0].length)+MEDIA_HEAD+h.slice(m.index+m[0].length):MEDIA_HEAD+h;};
 let zoomLocked=LS.get('zoomLock',true);
 // 頁碼旁的按鈕：顯示目前畫布倍率，鎖定時前面有鎖頭；畫面有縮放或移動時變黃色
 function zoomLabel(){const z=document.getElementById('zoomReset');if(!z)return;z.textContent=(zoomLocked?'🔒':'')+Math.round(view.s*100)+'%';z.classList.toggle('zoomed',!(view.s===1&&view.x===0&&view.y===0));}
@@ -445,7 +500,7 @@ async function openFile(file){
     msg(`已開啟 ${file.name}，共 ${doc.pages.length} 頁`);
   }catch(err){msg('開檔失敗：'+err.message,5000);}
 }
-function resetState(){cur=0;sel=[];hist.length=0;fut.length=0;view={s:1,x:0,y:0};draw();if(!rec||rec.silent)startRec(false);}
+function resetState(){dropAllParked();cur=0;sel=[];hist.length=0;fut.length=0;view={s:1,x:0,y:0};draw();if(!rec||rec.silent)startRec(false);}
 
 // ================= 幾何 =================
 const num=(v,d=0)=>{const n=parseFloat(v);return isNaN(n)?d:n;};
@@ -570,8 +625,8 @@ function poster(el,d){
 }
 // 截圖時：正在播放（或停格）的影片，改畫播放器當下這一格，而不是封面＋▶
 let liveFrame=null;
-function drawLiveFrame(c,el){ const v=liveFrame.v; if(!v||!v.videoWidth) return false; const b=bbox(el); if(!b) return false;
-  const w=b[2]-b[0], h=b[3]-b[1], k=Math.min(w/v.videoWidth,h/v.videoHeight), dw=v.videoWidth*k, dh=v.videoHeight*k;
+function drawLiveFrame(c,el){ const v=liveFrame.v, vw=v&&(v.videoWidth||v.width), vh=v&&(v.videoHeight||v.height); if(!vw) return false; const b=bbox(el); if(!b) return false;
+  const w=b[2]-b[0], h=b[3]-b[1], k=Math.min(w/vw,h/vh), dw=vw*k, dh=vh*k;
   c.save(); c.fillStyle='#000'; c.fillRect(b[0],b[1],w,h); c.drawImage(v,b[0]+(w-dw)/2,b[1]+(h-dh)/2,dw,dh); c.restore(); return true; }
 function drawBox(c,el,d){
   const x=A(el,'x'),y=A(el,'y'),w=A(el,'width'),h=A(el,'height'),t=el.localName;
@@ -622,7 +677,7 @@ function drawPath(P,style,w,dash){if(!P.length)return;ctx.save();ctx.strokeStyle
 function placeSelbar(){
   const sb=$('selbar'), b=selBox();
   if(!b||tool!=='select'){sb.style.display='none';return;}
-  sb.style.display='flex'; {const m=sel.length===1&&mediaOf(sel[0]);$('sPlay').style.display=m?'':'none';$('sSpeed').style.display=m&&m.kind==='video'?'flex':'none';if(m&&m.kind==='video')syncSpeedBtns();if(m)$('sPlay').textContent=m.kind==='link'?'開啟連結':'▶ 播放';} $('sInvert').style.display=sel.some(e=>e.localName==='image'&&!mediaOf(e))?'':'none';$('sDim').style.display=sel.some(e=>!isMask(e)&&!mediaOf(e))?'':'none';
+  sb.style.display='flex'; {const m=sel.length===1&&mediaOf(playable(sel[0]));$('sPlay').style.display=m?'':'none';const own=m&&m.kind==='video'&&playable(sel[0])===sel[0];$('sSpeed').style.display=own?'flex':'none';if(own)syncSpeedBtns();if(m)$('sPlay').textContent=m.kind==='link'?'開啟連結':'▶ 播放';} $('sInvert').style.display=sel.some(e=>e.localName==='image'&&!mediaOf(e))?'':'none';$('sDim').style.display=sel.some(e=>!isMask(e)&&!mediaOf(e))?'':'none';
   const r=cv.getBoundingClientRect(), k=r.width/1920;
   const X=x=>r.left+(x*view.s+view.x)*k, Y=y=>r.top+(y*view.s+view.y)*k;
   let top=Y(b[3])+26, left=X(b[0]);
@@ -835,7 +890,7 @@ function snapOptLabel(){const on=LS.get('snapTrans',false),ti=LS.get('snapTol',1
 $('snapT').onclick=e=>{e.stopPropagation();LS.set('snapTrans',!LS.get('snapTrans',false));snapOptLabel();};
 $('snapTol').onclick=e=>{e.stopPropagation();LS.set('snapTol',(LS.get('snapTol',1)+1)%TOLS.length);snapOptLabel();};
 snapOptLabel();
-$('selPop').querySelectorAll('button[data-q]').forEach(b=>b.onclick=()=>{closePops();({snap:()=>{if($('mediaLayer').classList.contains('big'))$('mBig').onclick(); /* 放大中先縮回原位，拉框才對得到 */ setTool('snap');msg('在白板上拉一個矩形截圖',2500);},paste:pasteClip})[b.dataset.q]();});
+$('selPop').querySelectorAll('button[data-q]').forEach(b=>b.onclick=()=>{closePops();({snap:()=>{if($('mediaLayer').classList.contains('big')&&!(mediaOpen&&mediaOpen.frozen))$('mBig').onclick(); /* 放大中先縮回原位，拉框才對得到 */ setTool('snap');msg('在白板上拉一個矩形截圖',2500);},paste:pasteClip})[b.dataset.q]();});
 const PEN_SVG='<path d="M4 20l3-1 11-11-2-2L5 17z"/><path d="M14 6l2 2"/>', HI_SVG='<path d="M3 21h9" style="stroke-width:4;opacity:.5"/><path d="M7 17l-2-2 9-9 4 4-9 9z"/><path d="M14 6l2-2 4 4-2 2"/>';
 function penIcon(){const b=document.querySelector('[data-tool=pen]');b.querySelector('svg').innerHTML=hiOn?HI_SVG:PEN_SVG;b.title=hiOn?'螢光筆（點一下回到一般筆）':'筆（連點兩下：螢光筆）';}
 tapper(document.querySelector('[data-tool=pen]'),()=>{hiOn=false;setTool('pen');penIcon();},()=>{hiOn=true;setTool('pen');penIcon();msg('螢光筆：點一下「筆」回到一般筆',1800);});
@@ -916,7 +971,7 @@ function selAction(k){
     pushAct({page,undo(){[...before].reverse().forEach(b=>{delEl(b.el);insEl(b.el,page,b.next);});},redo(){[...af].reverse().forEach(b=>{delEl(b.el);insEl(b.el,page,b.next);});}});
     sel=els; draw();
   }
-  else if(k==='play') playMedia(sel[0]);
+  else if(k==='play') playMedia(playable(sel[0]));
   else if(k==='invert') invertImages(sel.filter(e=>e.localName==='image'&&!mediaOf(e)));
   else if(k==='dim') dimEls(sel);
 }
@@ -1204,36 +1259,96 @@ const mediaOf=el=>{ if(!el) return null; const t=el.localName;
   if(t==='video') return {kind:'video',entry:el.getAttribute('src'),mime:'video/mp4'};
   if(t==='youtube'||t==='linkcard') return el.getAttribute('url')?{kind:'link',url:el.getAttribute('url')}:null;
   return t==='image'&&doc&&doc.extra&&(doc.extra.media||{})[el.getAttribute('src')]; };
+// 停格圖也能按「▶ 播放」，打開它原本的影片／操作裝置
+const playable=el=>{const o=frzOf.get(el);return o&&o.parentNode&&o.parentNode===el.parentNode?o:el;};
 function openUrl(u){ if(!/^https?:\/\//i.test(u)) u='https://'+u; window.open(u,'_blank','noopener'); }
 let mediaOpen=null;
-function placeMedia(){ if(!mediaOpen) return;
-  if(!mediaOpen.el.parentNode||doc.pages[cur]!==mediaOpen.page||rp){closeMedia();return;}
+function placeMedia(){ if(!mediaOpen){ reopenParked(); return; }
+  if(!mediaOpen.el.parentNode||doc.pages[cur]!==mediaOpen.page||rp){closeMedia(true);return;}
+  syncFreeze(); if(mediaOpen.frozen) return placeFrz();
   const L=$('mediaLayer'); if(L.classList.contains('big')) return;
   const b=bbox(mediaOpen.el), r=cv.getBoundingClientRect(), k=r.width/1920;
   const X=x=>r.left+(x*view.s+view.x)*k, Y=y=>r.top+(y*view.s+view.y)*k;
   Object.assign(L.style,{left:X(b[0])+'px',top:Y(b[1])+'px',width:(X(b[2])-X(b[0]))+'px',height:(Y(b[3])-Y(b[1]))+'px'});
   L.querySelector('.mbar').style.top=Y(b[1])<56?'8px':'-50px';
 }
-async function playMedia(el){ const m=mediaOf(el); if(!m) return; if(m.kind==='link') return openUrl(m.url); closeMedia();
+async function playMedia(el){ const m=mediaOf(el); if(!m) return; if(m.kind==='link') return openUrl(m.url); closeMedia(); const keep=parked.get(el); parked.delete(el);
   const en=doc.entries.get(m.entry); if(!en) return msg('找不到這個影片的檔案',3000);
-  const u8=await entryData(en); const body=document.querySelector('#mediaLayer .mbody'); body.innerHTML=''; let url='';
-  if(m.kind==='html'){ const f=document.createElement('iframe'); f.setAttribute('sandbox','allow-scripts allow-forms allow-pointer-lock'); f.srcdoc=noZoomHtml(new TextDecoder().decode(u8)); body.appendChild(f); }
+  const u8=await entryData(en); const body=document.querySelector('#mediaLayer .mbody'); [...body.children].forEach(x=>{if(!x.classList.contains('parked'))x.remove();}); let url='', frame=null;
+  if(keep&&keep.frame){ frame=keep.frame; frame.classList.remove('parked'); frame.style.width=frame.style.height=''; }
+  else if(m.kind==='html'){ const f=frame=document.createElement('iframe'); f.setAttribute('sandbox','allow-scripts allow-forms allow-pointer-lock'); f.srcdoc=noZoomHtml(new TextDecoder().decode(u8)); body.appendChild(f); }
   else { url=URL.createObjectURL(new Blob([u8],{type:m.mime||(m.kind==='img'?'image/gif':'video/mp4')}));
     if(m.kind==='img'){ const i=document.createElement('img'); i.src=url; body.appendChild(i); }
     else { const v=document.createElement('video'); v.src=url; v.controls=true; v.autoplay=!stepOn; v.loop=loopOn; v.playsInline=true; v.disablePictureInPicture=true; {const r=speedOf(el);v.defaultPlaybackRate=r;v.playbackRate=r;v.addEventListener('loadedmetadata',()=>{v.playbackRate=speedOf(el);});v.addEventListener('ratechange',()=>{if(v.playbackRate!==speedOf(el)&&v.readyState>0)setSpeed(el,v.playbackRate);});} v.setAttribute('controlsList','nofullscreen noremoteplayback nodownload'); body.appendChild(v); watchFps(v); } }
-  mediaOpen={el,page:doc.pages[cur],url}; const L=$('mediaLayer'); L.style.display='block'; $('mStep').style.display=$('mLoop').style.display=$('mFrame').style.display=mediaVideo()?'':'none'; $('mLoop').classList.toggle('on',loopOn); setStep(stepOn&&!!mediaVideo()); sel=[]; draw();
+  mediaOpen={el,page:doc.pages[cur],url,kind:m.kind,frame,frz:keep&&keep.frz&&keep.frz.img.parentNode?keep.frz:null,frozen:false}; if(keep&&keep.time&&mediaVideo()) mediaVideo().addEventListener('loadedmetadata',e=>{e.target.currentTime=keep.time;},{once:true});
+  const L=$('mediaLayer'); L.style.display='block'; L.classList.remove('idle'); $('mShot').style.display=$('mReset').style.display=m.kind==='html'?'':'none'; $('mFreeze').style.display=m.kind==='img'?'none':''; if(frame&&!mediaOpen.frz) tell(frame,'resume');
+  $('mStep').style.display=$('mLoop').style.display=$('mFrame').style.display=mediaVideo()?'':'none'; $('mLoop').classList.toggle('on',loopOn); setStep(stepOn&&!!mediaVideo()); sel=[]; draw();
 }
-function closeMedia(){ if(!mediaOpen) return; const L=$('mediaLayer'); L.style.display='none'; L.classList.remove('big','step'); $('mBig').textContent='⛶ 放大'; L.querySelector('.mbody').innerHTML=''; if(mediaOpen.url) URL.revokeObjectURL(mediaOpen.url); mediaOpen=null; }
-$('mClose').onclick=closeMedia;
+function closeMedia(auto){ if(!mediaOpen) return; const mo=mediaOpen, L=$('mediaLayer'), v=mediaVideo(), f=mo.frame; mediaOpen=null; $('frzBar').style.display='none';
+  // 操作裝置不丟掉，藏起來停住：翻頁或關閉後再打開，還是老師調好的樣子（最多留 4 個）
+  if(f){ tell(f,'pause'); const r=f.getBoundingClientRect(); if(r.width){f.style.width=r.width+'px';f.style.height=r.height+'px';} f.classList.add('parked'); }
+  if(f||mo.frz) parked.set(mo.el,{frame:f,page:mo.page,frz:mo.frz,time:v&&mo.frz?v.currentTime:0,auto:!!auto&&!!f});
+  const live=[...parked].filter(x=>x[1].frame); if(live.length>4) dropParked(live[0][0]);
+  if(!auto&&mo.frz&&mo.frz.view){ view=mo.frz.view; mo.frz.view=null; mo.frz.big=false; }
+  L.classList.add('idle'); L.classList.remove('big','step'); $('mBig').textContent='⛶ 放大'; [...L.querySelector('.mbody').children].forEach(x=>{if(!x.classList.contains('parked'))x.remove();}); if(mo.url) URL.revokeObjectURL(mo.url); }
+// ---------- 停格標記、複製畫面（影片與操作裝置共用） ----------
+const parked=new Map(); // 關閉後保留的操作裝置：頁面上的物件 → {frame,page,frz,…}
+const frzOf=new WeakMap(); // 停格圖 → 原本的影片／操作裝置
+const tell=(f,wb)=>f.contentWindow&&f.contentWindow.postMessage({wb},'*');
+function dropParked(el){ const p=parked.get(el); if(p&&p.frame) p.frame.remove(); parked.delete(el); }
+function dropAllParked(){ if(mediaOpen) closeMedia(); [...parked.keys()].forEach(dropParked); }
+function reopenParked(){ if(rp) return; for(const [el,p] of parked) if(p.auto&&p.page===doc.pages[cur]&&el.parentNode===p.page){ p.auto=false; playMedia(el); return; } }
+let shotId=0;
+async function grab(){ // 播放器當下的畫面 → canvas
+  const v=mediaVideo(), f=mediaOpen.frame, c=document.createElement('canvas');
+  if(v){ if(!v.videoWidth) throw new Error('影片還沒載入好'); c.width=v.videoWidth; c.height=v.videoHeight; c.getContext('2d').drawImage(v,0,0); return c; }
+  if(!f) throw new Error('這種動畫不能擷取');
+  const id=++shotId, buf=await new Promise((res,rej)=>{ const done=(fn,x)=>{removeEventListener('message',on);clearTimeout(t);fn(x);}, on=e=>{ if(e.source===f.contentWindow&&e.data&&e.data.wb==='shot'&&e.data.id===id) e.data.buf?done(res,e.data.buf):done(rej,new Error(e.data.err||'沒有畫面')); };
+    const t=setTimeout(()=>done(rej,new Error('操作裝置沒有回應')),6000); addEventListener('message',on); f.contentWindow.postMessage({wb:'shot',id},'*'); });
+  const im=await createImageBitmap(new Blob([buf],{type:'image/png'})); c.width=im.width; c.height=im.height; c.getContext('2d').drawImage(im,0,0); return c; }
+async function liveNow(){ if(!mediaOpen||mediaOpen.frozen||mediaOpen.kind==='img') return null; const el=mediaOpen.el; try{ return {el,v:mediaVideo()||await grab()}; }catch(e){ msg('抓不到動畫當下的畫面：'+e.message,3500); return null; } }
+async function toClip(c,w,h){ const blob=await new Promise(r=>c.toBlob(r,'image/png')); clip={png:new Uint8Array(await blob.arrayBuffer()),w,h}; clipAt=Date.now();
+  try{ if(navigator.clipboard&&window.ClipboardItem) await navigator.clipboard.write([new ClipboardItem({'image/png':blob})]); }catch(e){} }
+const PASTE_HINT='到別頁連點兩下「選取」→ 貼上';
+const inBox=(c,b)=>{const w=b[2]-b[0],h=b[3]-b[1],k=Math.min(w/c.width,h/c.height),dw=c.width*k,dh=c.height*k;return [b[0]+(w-dw)/2,b[1]+(h-dh)/2,dw,dh];};
+let grabbing=false;
+async function withGrab(fn){ if(grabbing||!mediaOpen) return; grabbing=true; const mo=mediaOpen; try{ const c=await grab(); if(mediaOpen===mo) await fn(c,mo); }catch(e){ if(mediaOpen===mo&&!mo.frozen){ if(mo.frame) tell(mo.frame,'resume'); } msg('擷取失敗：'+e.message,3500); } finally { grabbing=false; } }
+$('mShot').onclick=()=>withGrab(async(c,mo)=>{ const [,,w,h]=inBox(c,bbox(mo.el)); await toClip(c,w,h); msg('已複製現在的畫面：'+PASTE_HINT,3000); });
+$('mReset').onclick=()=>{ const mo=mediaOpen; if(!mo||!mo.frame) return; const big=$('mediaLayer').classList.contains('big'); closeMedia(); dropParked(mo.el); playMedia(mo.el).then(()=>{if(big&&mediaOpen)$('mBig').onclick();}); };
+// 停格：當下畫面變成一張圖放在原位，播放器藏起來停住，筆、橡皮擦、復原都直接用在這張圖上
+$('mFreeze').onclick=()=>{ const v=mediaVideo(), playing=!!v&&!v.paused; if(v) v.pause(); else if(mediaOpen&&mediaOpen.frame) tell(mediaOpen.frame,'pause');
+  withGrab(async(c,mo)=>{ const b=bbox(mo.el), core=inBox(c,b), K=c.width/core[2], pad=document.createElement('canvas'); // 補黑邊到和原位一樣大，封面圖才不會從旁邊露出來
+    pad.width=Math.round((b[2]-b[0])*K); pad.height=Math.round((b[3]-b[1])*K); const g=pad.getContext('2d'); g.fillStyle='#000'; g.fillRect(0,0,pad.width,pad.height); g.drawImage(c,Math.round((core[0]-b[0])*K),Math.round((core[1]-b[1])*K));
+    const src=await addPngEntry(await canvasPng(pad)); if(mediaOpen!==mo) return; const im=imgEl(src,b[0],b[1],b[2]-b[0],b[3]-b[1]);
+    frzOf.set(im,mo.el); mo.frz={img:im,core,big:$('mediaLayer').classList.contains('big'),view:null,playing}; hiOn=false; penIcon(); actAdd([im]); setTool('pen'); msg('已停住，可以直接用筆標記',1800); }); };
+// 是否停格＝停格圖還在不在頁面上，所以「復原」掉停格圖會回到操作，復原「繼續」又會回到停格
+function syncFreeze(){ const mo=mediaOpen, z=mo.frz, on=!!(z&&z.img.parentNode===mo.page); if(on===mo.frozen) return; mo.frozen=on; const L=$('mediaLayer'), v=mediaVideo();
+  L.classList.toggle('idle',on); $('frzBar').style.display=on?'flex':'none'; $('fGo').textContent=mo.kind==='video'?'▶ 繼續播放':'▶ 繼續操作';
+  if(on){ if(v) v.pause(); else tell(mo.frame,'pause');
+    if(z.big&&!z.view){ const [x,y,w,h]=z.core, s=Math.min(1800/w,880/h); z.view=view; view={s,x:960-(x+w/2)*s,y:530-(y+h/2)*s}; }
+    if(z.big||z.view) queueMicrotask(draw); }
+  else { if(z.view){ view=z.view; z.view=null; queueMicrotask(draw); } if(v){ if(z.playing&&!stepOn) v.play().catch(()=>{}); } else tell(mo.frame,'resume'); } }
+function placeFrz(){ const b=bbox(mediaOpen.frz.img), r=cv.getBoundingClientRect(), k=r.width/1920, B=$('frzBar'); B.style.maxWidth=innerWidth-16+'px';
+  const w=B.offsetWidth, h=B.offsetHeight, right=r.left+(b[2]*view.s+view.x)*k, top=r.top+(b[1]*view.s+view.y)*k;
+  B.style.left=Math.max(8,Math.min(innerWidth-w-8,right-w))+'px'; B.style.top=Math.max(8,Math.min(innerHeight-h-90,top-h-6))+'px'; }
+// 標記＝停格之後畫、碰到停格圖的筆跡和圖形；寫在圖外面的是一般筆記，不動
+function marksOf(im){ const b=bbox(im), out=[]; for(let e=im.nextElementSibling;e;e=e.nextElementSibling){ if(e.localName==='image'||isBox(e)||isMask(e)) continue; const c=bbox(e); if(c&&c[0]<b[2]&&c[2]>b[0]&&c[1]<b[3]&&c[3]>b[1]) out.push(e); } return groupExpand(out).filter(e=>e!==im&&e.localName!=='image'&&!isBox(e)); }
+$('fGo').onclick=()=>{ if(!mediaOpen||!mediaOpen.frozen) return; const im=mediaOpen.frz.img, m=marksOf(im); sel=[]; actRemove([im,...m]); draw(); if(m.length) msg('標記已收起。要找回：按「復原」',2500); };
+$('fClear').onclick=()=>{ if(!mediaOpen||!mediaOpen.frozen) return; const m=marksOf(mediaOpen.frz.img); if(!m.length) return msg('沒有標記可以清除',1500); sel=[]; actRemove(m); draw(); };
+$('fCopy').onclick=async()=>{ if(!mediaOpen||!mediaOpen.frozen) return; const im=mediaOpen.frz.img, all=[im,...marksOf(im)], bs=all.map(bbox), x0=Math.min(...bs.map(b=>b[0])), y0=Math.min(...bs.map(b=>b[1])), x1=Math.max(...bs.map(b=>b[2])), y1=Math.max(...bs.map(b=>b[3])), K=2;
+  const c=document.createElement('canvas'); c.width=Math.round((x1-x0)*K); c.height=Math.round((y1-y0)*K); const g=c.getContext('2d'); g.setTransform(K,0,0,K,-x0*K,-y0*K); all.forEach(e=>drawEl(g,e,doc)); await toClip(c,x1-x0,y1-y0); msg('已複製這張圖（含標記）：'+PASTE_HINT,3000); };
+$('fPage').onclick=()=>{ if(!mediaOpen||!mediaOpen.frozen) return; const im=mediaOpen.frz.img, p=newPageEl(doc.xml,doc.pages[cur].getAttribute('fill')), els=cloneEls([im,...marksOf(im)],0); els.forEach(e=>p.appendChild(e)); addPage(cur,p); if($('thumbs').classList.contains('open')) openThumbs(); msg('已放到新的一頁，標記還可以繼續改。翻回上一頁可以接著操作',3500); };
+$('fEnd').onclick=()=>{ closeMedia(); draw(); msg('圖和標記留在這一頁。選取這張圖按「▶ 播放」可以接著操作',3000); };
+$('mClose').onclick=()=>closeMedia();
 $('mBig').onclick=()=>{const L=$('mediaLayer'),big=L.classList.toggle('big');$('mBig').textContent=big?'✕ 縮回原位':'⛶ 放大';L.querySelector('.mbar').style.top='';if(!big)placeMedia();};
 // 影片全畫面時按 Esc／返回也能縮回
-addEventListener('keydown',e=>{if(e.key==='Escape'&&mediaOpen){const L=$('mediaLayer');if(L.classList.contains('big'))$('mBig').onclick();else closeMedia();}});
+addEventListener('keydown',e=>{if(e.key==='Escape'&&mediaOpen&&!mediaOpen.frozen){const L=$('mediaLayer');if(L.classList.contains('big'))$('mBig').onclick();else closeMedia();}});
 // ---------- 逐格播放：按一下動一下 ----------
 // 📷 這一格：當下畫面變成圖片，放在影片原位（最上層），播放器關掉；同時複製起來，到別頁用「貼上」
 $('mFrame').onclick=async()=>{ const v=mediaVideo(); if(!v||!v.videoWidth) return msg('影片還沒載入好',1500); v.pause();
   const c=document.createElement('canvas'); c.width=v.videoWidth; c.height=v.videoHeight; c.getContext('2d').drawImage(v,0,0);
   const blob=await new Promise(r=>c.toBlob(r,'image/png')); const u8=new Uint8Array(await blob.arrayBuffer());
-  const el0=mediaOpen.el, b=bbox(el0), w=b[2]-b[0], h=b[3]-b[1], k=Math.min(w/c.width,h/c.height), dw=c.width*k, dh=c.height*k;
+  const b=bbox(mediaOpen.el), w=b[2]-b[0], h=b[3]-b[1], k=Math.min(w/c.width,h/c.height), dw=c.width*k, dh=c.height*k;
   closeMedia(); const src=await addPngEntry(u8); const im=imgEl(src,b[0]+(w-dw)/2,b[1]+(h-dh)/2,dw,dh); actAdd([im]); setTool('select'); sel=[im]; draw();
   clip={png:u8,w:dw,h:dh}; clipAt=Date.now();
   try{ if(navigator.clipboard&&window.ClipboardItem) await navigator.clipboard.write([new ClipboardItem({'image/png':blob})]); }catch(e){}
@@ -1323,7 +1438,7 @@ async function snapDone(a){
   setTool('select'); draw();
   if(x1-x0<8||y1-y0<8) return msg('範圍太小，沒有截圖',1800);
   msg('截圖中…',5000); await new Promise(r=>setTimeout(r,30));
-  const K=2, full=document.createElement('canvas'); full.width=1920*K; full.height=1080*K; liveFrame=mediaOpen&&mediaVideo()?{el:mediaOpen.el,v:mediaVideo()}:null; try{ renderPage(full.getContext('2d'),doc,doc.pages[cur],K); } finally { liveFrame=null; }
+  const K=2, full=document.createElement('canvas'); full.width=1920*K; full.height=1080*K; const live=await liveNow(); liveFrame=live; try{ renderPage(full.getContext('2d'),doc,doc.pages[cur],K); } finally { liveFrame=null; }
   const c=document.createElement('canvas'); c.width=Math.round((x1-x0)*K); c.height=Math.round((y1-y0)*K);
   c.getContext('2d').drawImage(full,x0*K,y0*K,c.width,c.height,0,0,c.width,c.height);
   const trans=LS.get('snapTrans',false); if(trans) keyOutBg(c,doc.pages[cur].getAttribute('fill')||'#000',TOLS[LS.get('snapTol',1)][1]);
