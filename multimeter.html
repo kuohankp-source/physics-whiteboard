@@ -16,18 +16,20 @@ button.on{background:#2f7de1;color:#fff;font-weight:700}button:disabled{opacity:
 .pen{width:48px;padding:0;border:4px solid #28323b}.pen.on{border-color:#fff}
 #ex,#more{position:absolute;bottom:76px;right:8px;background:#1b2229;border:1px solid #46525e;border-radius:12px;padding:8px;display:none;flex-direction:column;gap:6px;z-index:3}
 #ex button,#more button{text-align:left}
+#qz{position:absolute;right:16px;display:none;gap:6px;z-index:2}#qz button{height:38px;font-size:16px;padding:0 12px}#qChk{background:#2a8a3a;font-weight:700}
 #toast{position:absolute;left:50%;top:330px;transform:translateX(-50%);background:#2f7de1;color:#fff;font-size:22px;padding:12px 24px;border-radius:24px;display:none;z-index:4}
 </style></head><body><div id="stage">
 <canvas id="cv"></canvas><div id="tray" data-wb-hide></div>
 <div id="ex" data-wb-hide></div>
-<div id="more" data-wb-hide><button id="bVal">隱藏元件數值</button><button id="bTip">關閉提示</button><button id="bRin">電表內阻：計入</button><button id="bFull">全螢幕</button><button id="bEmpty">全部清空</button></div>
+<div id="more" data-wb-hide><button id="bVal">隱藏元件數值</button><button id="bTip">關閉提示</button><button id="bRin">電表內阻：計入</button><button id="bFull">全螢幕</button><button id="bFx">關閉特效</button></div>
+<div id="qz" data-wb-hide><button id="qPrev">◀</button><button id="qNext">▶</button><button id="qChk">檢查接線</button><button id="qEnd">結束</button></div>
 <div id="bar" data-wb-hide>
- <button id="mOp" class="on">操作</button><button id="mMk">標記</button><button id="bClr">清除標記</button><button id="bUndo">上一步</button>
+ <button id="mOp" class="on">操作</button><button id="mMk">標記</button><button id="bClr">清除標記</button><button id="bEmpty">清空畫面</button><button id="bUndo">上一步</button>
  <span class="sp"></span>
  <span class="grp" id="gSel"><button id="bNet">顯示內部連通</button><button id="bRot">旋轉</button><button id="bDn">數值 −</button><button id="bUp">數值 ＋</button><button id="bBig">放大電表</button><button id="bFix">換新</button><button id="bDel">刪除</button></span>
  <span class="grp" id="gPen" style="display:none"></span>
  <span class="sp"></span>
- <button id="bTwo">兩台電表</button><button id="bEx">範例電路</button><button id="bShot">截圖</button><button id="bMore">更多</button>
+ <button id="bTwo">兩台電表</button><button id="bEx">範例電路</button><button id="bQz">接線練習</button><button id="bShot">截圖</button><button id="bMore">更多</button>
 </div><div id="toast" data-wb-hide></div></div>
 <script>
 'use strict';
@@ -45,7 +47,7 @@ const VALS={bat:[1.5,3,4.5,6,9,12],ac:[6,12,110],pot:[100,1e3,1e4,1e5],res:[10,4
 const NAME={bat:'電池',ac:'交流電源',res:'電阻',pot:'可變電阻',bulb:'燈泡',diode:'二極體',led:'LED',sw:'開關',wire:'導線',bb:'麵包板'};
 const RBULB=30, DI={diode:{is:4e-9,n:.0491},led:{is:2e-18,n:.0517}};
 // ================= 狀態 =================
-let S={c:[],m:[]}, marks=[], undo=[], nid=1, sel=null, mode='op', showVal=true, tips=true, realR=true, col='#ffe14d', erase=false;
+let S={c:[],m:[]}, marks=[], undo=[], nid=1, sel=null, mode='op', showVal=true, tips=true, realR=true, col='#ffe14d', erase=false, Z=null;
 const mk=(k,x,y,r=0,v)=>({id:nid++,k,x,y,r,v:v??(VALS[k]?VALS[k][k==='bat'?4:k==='ac'?0:k==='pot'?1:5]:0),open:k==='sw',f:.5});
 const wire=(x1,y1,x2,y2)=>({id:nid++,k:'wire',p:[{x:x1,y:y1},{x:x2,y:y2}]});
 const meter=(n,x,y,s)=>({id:'m'+n,n,x,y,s,pos:0,hi:false,f1:true,f2:true,pr:[{x:0,y:0,at:null},{x:0,y:0,at:null}]});
@@ -64,18 +66,20 @@ function gauss(A,b){ const n=b.length; for(let i=0;i<n;i++){ let p=i; for(let r=
     [A[i],A[p]]=[A[p],A[i]];[b[i],b[p]]=[b[p],b[i]]; const d=A[i][i]; if(!d) continue;
     for(let r=i+1;r<n;r++){const f=A[r][i]/d; if(!f) continue; for(let k=i;k<n;k++)A[r][k]-=f*A[i][k]; b[r]-=f*b[i];} }
   const x=new Array(n).fill(0); for(let i=n-1;i>=0;i--){let s=b[i];for(let k=i+1;k<n;k++)s-=A[i][k]*x[k];x[i]=A[i][i]?s/A[i][i]:0;} return x; }
-function solve(testOn=true){
+function topo(swc){ // swc：閉合的開關是否視為導線
   // 節點：端點位置相同或由導線相連者為同一節點
   const pts=[], base=[]; S.c.forEach((c,i)=>{base[i]=pts.length;TS(c).forEach(t=>pts.push({c,t,...term(c,t)}));});
   const real=pts.length, bs=new Map(); S.c.forEach(c=>{if(c.k==='bb'){bs.set(c.id,pts.length);for(let i=0;i<52;i++)pts.push({});}});
   const par=pts.map((_,i)=>i), find=i=>{while(par[i]!==i)i=par[i]=par[par[i]];return i;}, join=(a,b)=>par[find(a)]=find(b);
   for(let i=0;i<real;i++){ for(let j=0;j<i;j++) if(near(pts[i],pts[j])) join(i,j); const h=holeAt(pts[i],3); if(h) join(i,bs.get(h.c.id)+strip(h.t)); }
-  S.c.forEach((c,i)=>{if(c.k==='wire'||(c.k==='sw'&&!c.open))join(base[i],base[i]+1);});
+  S.c.forEach((c,i)=>{if(c.k==='wire'||(swc&&c.k==='sw'&&!c.open))join(base[i],base[i]+1);});
   const idx=new Map(); S.c.forEach((c,i)=>idx.set(c.id,base[i]));
   const map=new Map(), node=i=>{const r=find(i);if(!map.has(r))map.set(r,map.size);return map.get(r);};
   const cn=S.c.map((c,i)=>TS(c).map(t=>node(base[i]+t)));
   const mn=S.m.map(m=>m.pr.map(p=>p.at&&idx.has(p.at.id)?node(bs.has(p.at.id)?bs.get(p.at.id)+strip(p.at.t):idx.get(p.at.id)+(p.at.t||0)):-1));
-  const N=map.size, E=[]; let ac=false;
+  return {cn,mn,N:map.size}; }
+function solve(testOn=true){
+  const {cn,mn,N}=topo(true), E=[]; let ac=false;
   S.c.forEach((c,i)=>{ const [a,b]=cn[i], e={a,b,c};
     if(c.k==='bat') E.push({...e,g:1/RBAT,dc:c.v}); else if(c.k==='ac'){ac=true;E.push({...e,g:1/RBAT,ac:c.v*Math.SQRT2});}
     else if(c.k==='res') E.push({...e,g:1/c.v}); else if(c.k==='pot'){const w=cn[i][2];E.push({a,b:w,c,g:1/Math.max(.1,c.v*c.f)},{a:w,b,c,g:1/Math.max(.1,c.v*(1-c.f))});} else if(c.k==='bulb') E.push({...e,g:1/RBULB});
@@ -83,7 +87,7 @@ function solve(testOn=true){
   S.m.forEach((m,i)=>{ const [a,b]=mn[i],q=POS[m.pos]; if(a<0||b<0) return; const e={a,b,m};
     if(m.hi){ if(m.f2) E.push({...e,g:1/(realR?.01:1e-4)}); return; }
     if(q.m==='A'){ if(!q.hi&&m.f1) E.push({...e,g:1/(realR?q.r:1e-4)}); }
-    else if(q.m==='V'||q.m==='U'){ if(realR) E.push({...e,g:1/RV}); }
+    else if(q.m==='V'||q.m==='U')E.push({...e,g:1/(realR?RV:1e9),vm:1});
     else if(TEST[q.m]) E.push({...e,g:1/TEST[q.m].r,dc:testOn?TEST[q.m].e:0}); });
   // 每個互相連通的區塊取一個參考點
   const ip=[...Array(N).keys()], fi=i=>{while(ip[i]!==i)i=ip[i];return i;}; E.forEach(e=>ip[fi(e.a)]=fi(e.b));
@@ -104,16 +108,20 @@ function solve(testOn=true){
   const mean=a=>a.reduce((x,y)=>x+y,0)/a.length, rms=a=>Math.sqrt(mean(a.map(x=>x*x)));
   const cur=new Map(); E.forEach((e,i)=>cur.set(e.c||e.m,{av:mean(I[i]),rms:rms(I[i]),p:e.g?mean(I[i].map(x=>x*x))/e.g:0}));
   const vm=S.m.map((m,i)=>{const[a,b]=mn[i]; if(a<0||b<0||fi(a)!==fi(b)) return {on:a>=0&&b>=0,dc:0,ac:0}; const d=V.map(v=>v[a]-v[b]),k=mean(d); return {on:true,dc:k,ac:rms(d.map(x=>x-k))};});
-  return {cur,vm,mn,cn};
+  // 電壓檔串聯：拿掉某個用電元件，兩探針就不再相連，表示該元件與電壓檔串聯（量斷開的開關、燒毀的 LED 兩端不算）
+  const ser=S.m.map((m,i)=>{const[a,b]=mn[i];if(a<0||b<0||a===b||(Math.abs(vm[i].dc)<=.003&&vm[i].ac<=.003))return false;
+    return E.some(x=>{if(x.vm||x.m||x.dc||x.ac)return false;const jp=[...Array(N).keys()],fj=i=>{while(jp[i]!==i)i=jp[i];return i;};E.forEach(e=>{if(!e.vm&&e!==x)jp[fj(e.a)]=fj(e.b);});S.c.forEach((c,k)=>{if(c.k==='sw'||c.dead)jp[fj(cn[k][0])]=fj(cn[k][1]);});return fj(a)!==fj(b);});});
+  return {cur,vm,mn,cn,ser};
 }
-let R=null, warn=[];
-function evaluate(commit){ for(let n=0;n<8;n++){ R=solve(); if(!commit) break; let hurt=false;
-    S.m.forEach(m=>{const i=R.cur.get(m);if(!i)return; if(m.hi){if(i.rms>FUSE_10){m.f2=false;hurt=true;}} else if(POS[m.pos].m==='A'&&i.rms>FUSE_MA){m.f1=false;hurt=true;}});
+let R=null, warn=[], errK=[], wasShort=false, fxOn=true;
+const isShort=()=>S.c.filter(c=>(c.k==='bat'||c.k==='ac')&&R.cur.get(c)&&R.cur.get(c).rms>.6*c.v/RBAT);
+function evaluate(commit){ let boom=null; if(Z)Z.msg=''; for(let n=0;n<8;n++){ R=solve(); if(!commit) break; let hurt=false; boom=boom||isShort()[0];
+    S.m.forEach(m=>{const i=R.cur.get(m);if(!i)return; if(m.hi){if(i.rms>FUSE_10){m.f2=false;hurt=true;}} else if(POS[m.pos].m==='A'&&i.rms>FUSE_MA){m.f1=false;hurt=true;const[a,b]=R.mn[S.m.indexOf(m)];S.c.forEach((c,j)=>{const[p,q]=R.cn[j];if((c.k==='bat'||c.k==='ac')&&((a===p&&b===q)||(a===q&&b===p)))boom=boom||c;});}});
     if(!hurt) S.c.forEach(c=>{if(c.k==='led'&&!c.dead&&R.cur.get(c)&&R.cur.get(c).rms>.06){c.dead=true;hurt=true;}});
     if(!hurt) break; }
   const off=S.m.some(m=>TEST[POS[m.pos].m])?solve(false):R; warn=[];
-  S.m.forEach((m,i)=>{ const q=POS[m.pos], v=R.vm[i], cu=R.cur.get(m), o=off.vm[i], who=S.m.length>1?`電表 ${m.n}：`:''; let x=null, w='', ol=false;
-    const say=(t,l=2)=>{if(!w){w=t;warn.push({t:who+t,l});}};
+  S.m.forEach((m,i)=>{ const q=POS[m.pos], v=R.vm[i], cu=R.cur.get(m), o=off.vm[i], who=S.m.length>1?`電表 ${m.n}：`:''; let x=null, w='', ol=false; m.err='';
+    const say=(t,l=2,bad=l===2)=>{if(!w){w=t;warn.push({t:who+t,l});if(bad)m.err=t;}};
     if(q.m==='O'){m.out=null;return;}
     const blown=m.hi?!m.f2:(q.m==='A'&&!q.hi&&!m.f1);
     if(blown) say('保險絲燒斷了，電流檔量不到');
@@ -128,14 +136,40 @@ function evaluate(commit){ for(let n=0;n<8;n++){ R=solve(); if(!commit) break; l
     m.out={t:ol?'OL':val.toFixed(q.d),u:q.u,ac:q.m==='U',dc:q.m==='V'||q.m==='A'};
     if(!v.on) return;
     if(q.m==='A'&&!blown) S.c.forEach((c,j)=>{const[a,b]=R.cn[j],[p,z]=R.mn[i];if(!['wire','sw','bb','pot'].includes(c.k)&&a!==b&&((a===p&&b===z)||(a===z&&b===p))&&!(DI[c.k]&&c.dead)&&cu&&cu.rms>1e-7)say('電流檔要串聯，不能並聯在元件兩端');});
-    if(ol) say(q.m==='D'?'OL：不導通':q.m==='R'?'OL：超過量程，或是斷路':'OL：超過量程，請換大一檔',1);
+    if(R.ser[i]&&(q.m==='V'||q.m==='U')&&!m.hi) say('電壓檔要並聯，不能串聯在電路中');
+    if(ol) say(q.m==='D'?'OL：不導通':q.m==='R'?(x>0&&x<5e7?'OL：超過量程，請換大一檔':'OL：斷路'):'OL：超過量程，請換大一檔',1,q.m!=='D'&&(q.m!=='R'||x>0&&x<5e7));
     else if(q.m==='V'&&v.ac>.05&&Math.abs(v.dc)<v.ac*.02) say('這是交流電壓，要用 V~ 檔');
     else if(q.m==='U'&&Math.abs(v.dc)>.05&&v.ac<Math.abs(v.dc)*.02) say('這是直流電壓，要用 V⎓ 檔');
     else if(val<0&&(q.m==='V'||q.m==='A')) say('負值：紅、黑探針的方向相反',1);
     else if(m.buzz) say('蜂鳴：兩點導通',1);
     else { const lo=POS.filter(z=>z.m===q.m&&!z.hi&&z.fs/z.k<q.fs/q.k).sort((a,b)=>b.fs/b.k-a.fs/a.k)[0]; if(!q.hi&&lo&&val&&Math.abs(x)<lo.fs/lo.k*.98) say('可以換小一檔，讀數更精確',0); } });
-  S.c.forEach(c=>{const i=R.cur.get(c); if((c.k==='bat'||c.k==='ac')&&i&&i.rms>5) warn.push({t:'電源短路，電流過大',l:2}); if(c.dead) warn.push({t:'LED 燒毀了（沒有串聯電阻，電流太大）',l:2});});
+  S.c.forEach(c=>{const i=R.cur.get(c); if((c.k==='bat'||c.k==='ac')&&i&&i.rms>.6*c.v/RBAT) warn.push({t:'電源短路，電流過大',l:2}); if(c.dead) warn.push({t:'LED 燒毀了（沒有串聯電阻，電流太大）',l:2});});
+  // 特效：新出現的錯誤才觸發，同一個錯誤不重複
+  const ks=S.m.map(m=>m.err?m.err+m.pos+JSON.stringify(m.pr.map(p=>p.at)):''), sh=isShort();
+  if(commit&&fxOn){ S.m.forEach((m,i)=>{if(ks[i]&&ks[i]!==errK[i]){fx.noise[m.id]=performance.now();zap();}else if(!ks[i])delete fx.noise[m.id];}); if(boom&&(!sh.length||!wasShort))fire(boom); kick(); }
+  errK=ks; wasShort=sh.length>0;
   beep(S.m.some(m=>m.buzz)); draw(); }
+// ================= 特效：螢幕雜訊、短路煙火 =================
+const fx={noise:{},fire:null}, NT=3000, FT=5500, buf=document.createElement('canvas'); let raf=0;
+function audio(f){try{AC=AC||new (window.AudioContext||window.webkitAudioContext)();AC.resume&&AC.resume();f(AC);}catch(e){}}
+function burst(d,len,vol,lp,type='lowpass'){audio(a=>{const n=a.sampleRate*len|0,b=a.createBuffer(1,n,a.sampleRate),c=b.getChannelData(0);for(let i=0;i<n;i++)c[i]=(Math.random()*2-1)*(1-i/n)**2;const s=a.createBufferSource(),q=a.createBiquadFilter(),g=a.createGain();s.buffer=b;q.type=type;q.frequency.value=lp;g.gain.value=vol;s.connect(q).connect(g).connect(a.destination);s.start(a.currentTime+d);});}
+const zap=()=>{burst(0,.5,.12,2500,'highpass');};
+function fire(c){ const C=['#ff5a5a','#ffd34d','#6fe08a','#5fb8ff','#ff8ae2','#ffffff'], b=[{t:0,x:c.x,y:c.y,c:'#ffb030',n:110,v:420}];
+  for(let i=0;i<13;i++)b.push({t:350+i*280,x:190+((i*337)%1000),y:110+((i*149)%240),c:C[i%6],n:72,v:260+(i*53)%130}); b.forEach(q=>{q.p=Array.from({length:q.n},(_,i)=>{const a=i/q.n*6.283+Math.random()*.15,v=q.v*(.55+Math.random()*.45);return[Math.cos(a)*v,Math.sin(a)*v];});});
+  fx.fire={t:performance.now(),b}; burst(0,1.1,.5,420); b.slice(1).forEach(q=>burst(q.t/1000,.45,.16,900)); }
+function kick(){ if(!raf&&(fx.fire||Object.keys(fx.noise).length)) raf=requestAnimationFrame(tick); }
+function tick(now){ raf=0; now=performance.now(); for(const k in fx.noise)if(now-fx.noise[k]>NT||!S.m.some(m=>m.id===k))delete fx.noise[k]; if(fx.fire&&now-fx.fire.t>FT)fx.fire=null;
+  g.setTransform(1,0,0,1,0,0); if(buf.width===cv.width)g.drawImage(buf,0,0); const k=cv.width/1280;g.setTransform(k,0,0,k,0,0); effects(now); kick(); }
+function effects(now){ S.m.forEach(m=>{ if(fx.noise[m.id]==null) return; const t=Math.floor((now-fx.noise[m.id])/70); let z=t*7919+13; const rn=()=>(z=(z*16807)%2147483647)/2147483647; rn();
+    g.save();g.translate(m.x,m.y);g.scale(m.s,m.s);g.beginPath();g.roundRect(20,18,MW-40,68,6);g.clip();g.fillStyle='#b4c4aa';g.fillRect(20,18,MW-40,68);
+    for(let i=0;i<150;i++){g.fillStyle=rn()<.6?'rgba(23,32,26,.75)':'rgba(240,250,235,.8)';g.fillRect(20+rn()*210,18+rn()*68,2+rn()*16,2+rn()*3);}
+    for(let i=0;i<4;i++){const d='8E3#-5H7A?'[rn()*10|0];txt(d,62+i*38+rn()*8-4,54+rn()*10-5,46,'rgba(23,32,26,.85)','center','bold');}
+    g.fillStyle='rgba(23,32,26,.45)';g.fillRect(20,18+(t*11)%68,210,7);g.restore(); });
+  const F=fx.fire; if(!F) return; const T=now-F.t; g.save();
+  if(T<500){const q=F.b[0],r=40+T*.5,h=g.createRadialGradient(q.x,q.y,0,q.x,q.y,r);h.addColorStop(0,`rgba(255,245,200,${.95*(1-T/500)})`);h.addColorStop(1,'rgba(255,120,20,0)');g.fillStyle=h;g.beginPath();g.arc(q.x,q.y,r,0,7);g.fill();}
+  g.globalCompositeOperation='lighter';g.lineCap='round';
+  F.b.forEach(q=>{const t=(T-q.t)/1000;if(t<0||t>1.7)return;const a=Math.min(1,1.5*(1-t/1.7)),pos=u=>1-Math.exp(-2.2*u),e=pos(t)/1.4,o=pos(Math.max(0,t-.16))/1.4;g.strokeStyle=q.c;g.globalAlpha=a;g.lineWidth=5;g.beginPath();q.p.forEach(([x,y])=>{g.moveTo(q.x+x*o,q.y+y*o+70*Math.max(0,t-.16)**2);g.lineTo(q.x+x*e,q.y+y*e+70*t*t);});g.stroke();});
+  g.restore(); if(T<2600){g.save();g.globalAlpha=Math.min(1,(2600-T)/500);g.translate(440,330);const k=Math.min(1,T/180);g.scale(k,k);g.font=`bold 76px ${FONT}`;g.textAlign='center';g.textBaseline='middle';g.lineWidth=12;g.lineJoin='round';g.strokeStyle='#7a1010';g.strokeText('短路了！',0,0);g.fillStyle='#ffe14d';g.fillText('短路了！',0,0);g.restore();} }
 let AC=null,osc=null;
 function beep(on){ try{ if(on&&!osc){AC=AC||new (window.AudioContext||window.webkitAudioContext)();AC.resume&&AC.resume();osc=AC.createOscillator();const a=AC.createGain();a.gain.value=.06;osc.frequency.value=2000;osc.connect(a).connect(AC.destination);osc.start();}
   else if(!on&&osc){osc.stop();osc=null;} }catch(e){osc=null;} }
@@ -190,10 +224,11 @@ function draw(){ const k=cv.width/1280; g.setTransform(k,0,0,k,0,0); g.fillStyle
   S.c.forEach(c=>{if(c.k!=='wire')return;const[a,b]=c.p;if(sel===c.id)ln([[a.x,a.y],[b.x,b.y]],'#4da3ff',13);ln([[a.x,a.y],[b.x,b.y]],'#5fd38d',5);});
   S.c.forEach(c=>{if(c.k==='wire'||c.k==='bb')return; g.save();g.translate(c.x,c.y);g.rotate(c.r*RAD);if(sel===c.id)rr(-54,c.k==='pot'?-46:-34,108,c.k==='pot'?82:68,12,'rgba(77,163,255,.15)','#4da3ff',2.5);body(c);g.restore(); });
   S.c.forEach(c=>TS(c).forEach(t=>{const p=term(c,t);circ(p.x,p.y,holeAt(p,3)?4.5:6,'#101418','#fff',2.5);}));
-  [...S.m].reverse().forEach(m=>{drawMeter(m);drawLead(m,1);drawLead(m,0);}); S.m.forEach(m=>{drawProbe(m,1);drawProbe(m,0);});
+  [...S.m].reverse().forEach(m=>{drawMeter(m);drawLead(m,1);drawLead(m,0);}); if(Z)drawQuiz(); S.m.forEach(m=>{drawProbe(m,1);drawProbe(m,0);});
   S.c.forEach(c=>{if(showVal){const s=fmt(c.k,c.v);if(s){let n={x:Math.sin(c.r*RAD),y:-Math.cos(c.r*RAD)};if(n.x+n.y>.001)n={x:-n.x,y:-n.y};const vert=Math.abs(n.x)>.5;const L=c.k==='pot'&&!vert?s+'（'+Math.round(c.f*100)+'%）':s,X=c.x+n.x*(c.k==='pot'?56:38),Y=c.y+n.y*(c.k==='pot'?58:c.k==='bulb'||c.k==='ac'?46:38);g.font=`21px ${FONT}`;const w=g.measureText(L).width;rr(vert?X-w-5:X-w/2-5,Y-14,w+10,28,6,'rgba(16,20,24,.78)');txt(L,X,Y,21,'#e8edf2',vert?'right':'center');}} }); if(hint) circ(hint.x,hint.y,17,null,'#4da3ff',4);
   if(tips) warn.slice(0,3).forEach((w,i)=>{g.font=`bold 20px ${FONT}`;const l=g.measureText(w.t).width;rr(114,10+i*38,l+28,33,8,w.l===2?'#7a2020':w.l?'#5a4a12':'#1f3f5f');txt(w.t,128,27+i*38,20,'#fff','left','bold');});
-  marks.forEach(s=>{const p=s.p;if(p.length===1)circ(p[0][0],p[0][1],3,s.c);else ln(p,s.c,5);}); ui(); }
+  marks.forEach(s=>{const p=s.p;if(p.length===1)circ(p[0][0],p[0][1],3,s.c);else ln(p,s.c,5);}); ui();
+  if(fx.fire||Object.keys(fx.noise).length){if(buf.width!==cv.width||buf.height!==cv.height){buf.width=cv.width;buf.height=cv.height;}buf.getContext('2d').drawImage(cv,0,0);effects(performance.now());} }
 // ================= 觸控 =================
 const segD=(m,a,b)=>{const dx=b.x-a.x,dy=b.y-a.y,l=dx*dx+dy*dy,f=l?Math.max(0,Math.min(1,((m.x-a.x)*dx+(m.y-a.y)*dy)/l)):0;return{d:Math.hypot(m.x-a.x-dx*f,m.y-a.y-dy*f),f,x:a.x+dx*f,y:a.y+dy*f};};
 function terms(ex=[]){const o=[];S.c.forEach(c=>{if(!ex.includes(c.id))TS(c).forEach(t=>o.push({c,t,...term(c,t)}));});return o;}
@@ -201,13 +236,14 @@ function snapT(p,r,ex,nh){let b=null,bd=r;terms(ex).forEach(q=>{const d=Math.hyp
 function snapW(p,r,ex=[]){let b=null,bd=r;S.c.forEach(c=>{if(c.k!=='wire'||ex.includes(c.id))return;const q=segD(p,c.p[0],c.p[1]);if(q.d<bd){bd=q.d;b={c,...q};}});return b;}
 function hit(m){ for(const M of [...S.m].reverse()) for(const b of [0,1]){const h=handle(M,b);if(segD(m,{x:h.p.x+(h.q.x-h.p.x)*.3,y:h.p.y+(h.q.y-h.p.y)*.3},h.q).d<19)return{t:'probe',M,b};}
   for(const M of [...S.m].reverse()){const x=(m.x-M.x)/M.s,y=(m.y-M.y)/M.s;if(x<0||y<0||x>MW||y>MH)continue; for(let i=0;i<3;i++)if(Math.hypot(x-JX[i],y-JY)<24)return{t:'jack',M,i}; const r=Math.hypot(x-KX,y-KY);if(r<96)return{t:'knob',M,r,a:Math.atan2(y-KY,x-KX)/RAD+90};return{t:'meter',M};}
+  if(Z&&m.x>762&&m.y>qY()) return null;
   for(const c of [...S.c].reverse()){if(c.k==='wire'||c.k==='bb')continue;const a=-c.r*RAD,dx=m.x-c.x,dy=m.y-c.y,x=dx*Math.cos(a)-dy*Math.sin(a),y=dx*Math.sin(a)+dy*Math.cos(a);if(c.k==='pot'&&Math.hypot(x+36-72*c.f,y+29)<20)return{t:'slide',c};if(Math.abs(x)<44&&Math.abs(y)<(c.k==='pot'?16:28))return{t:'comp',c};}
   const q=snapT(m,24,[],true), ho=holeAt(m,11); if(q&&!(ho&&ho.d<Math.hypot(q.x-m.x,q.y-m.y)-1)) return S.c.some(c=>c.k!=='wire'&&TS(c).some(t=>near(term(c,t),q)))?{t:'new',q}:{t:'node',q};
   const w=snapW(m,ho?9:17); if(w) return {t:'wire',c:w.c}; if(ho) return {t:'new',q:ho,bb:ho.c};
   const B=S.c.find(c=>c.k==='bb'&&m.x>c.x-24&&m.x<c.x+BP*BC+4&&m.y>c.y-24&&m.y<c.y+16*BP+24); return B?{t:'board',c:B}:null; }
 const follow=c=>{const o=[];TS(c).forEach(t=>{const p=term(c,t);if(holeAt(p,3))return;S.c.forEach(w=>{if(w.k==='wire'&&w!==c)w.p.forEach((e,i)=>{if(near(e,p))o.push({w,i,t});});});});return o;};
 const pull=(c,f)=>f.forEach(o=>{const p=term(c,o.t);o.w.p[o.i]={x:p.x,y:p.y};});
-function place(c,x,y,f){ c.x=Math.max(125,Math.min(1265,x));c.y=Math.max(20,Math.min(635,y));pull(c,f);}
+function place(c,x,y,f){ c.x=Math.max(125,Math.min(Z?745:1265,x));c.y=Math.max(20,Math.min(635,y));pull(c,f);}
 function dropComp(c,f){ c.x=Math.round(c.x/10)*10;c.y=Math.round(c.y/10)*10;const ex=[c.id,...f.map(o=>o.w.id)]; for(const t of TS(c)){const p=term(c,t),q=snapT(p,24,ex);if(q){c.x+=q.x-p.x;c.y+=q.y-p.y;break;}} pull(c,f);}
 function split(w,q,skip){ // 導線中段接出：把導線切成兩段，探針一起換過去
   const n=wire(q.x,q.y,w.p[1].x,w.p[1].y); w.p[1]={x:q.x,y:q.y}; S.c.unshift(n); S.m.forEach(m=>m.pr.forEach(p=>{if(!p.at||p.at.id!==w.id)return; if(p.at.f==null){if(p.at.t===1)p.at={id:n.id,t:1};} else if(p.at.f<=q.f)p.at.f/=q.f||1; else p.at={id:n.id,f:(p.at.f-q.f)/(1-q.f)};})); }
@@ -239,7 +275,7 @@ function end(cancel){ if(!A) return; const a=A;A=null;hint=null; if(a.t==='ink')
       else{const ex=a.ends.map(e=>e[0].id),q=snapT(w.p[i],24,ex)||snapW(w.p[i],18,ex),z=q?{x:q.x,y:q.y}:{x:Math.round(w.p[i].x/10)*10,y:Math.round(w.p[i].y/10)*10};if(q&&q.f!=null)split(q.c,q);a.ends.forEach(([w,i])=>w.p[i]={...z});S.c=S.c.filter(c=>c.k!=='wire'||!near(c.p[0],c.p[1]));}}
     else if(a.t==='wire')a.c.p=a.c.p.map(p=>({x:Math.round(p.x/10)*10,y:Math.round(p.y/10)*10})); }
   S.m.forEach(m=>delete m.ka); const now=JSON.stringify(S); if(bare(a.old)!==bare(now)){undo.push(a.old);if(undo.length>80)undo.shift();} evaluate(true); }
-const bare=s=>s.replace(/"(out|buzz|ka)":(\{[^}]*\}|[^,}]*),?/g,'');
+const bare=s=>s.replace(/"(out|buzz|ka|err)":(\{[^}]*\}|[^,}]*),?/g,'');
 let pid=null;
 cv.addEventListener('pointerdown',e=>{e.preventDefault();if(pid!=null&&!e.isPrimary)return;if(e.button)return;if(A)end(true);pid=e.pointerId;try{cv.setPointerCapture(pid);}catch(_){}begin(pos(e));});
 addEventListener('pointermove',e=>{if(e.pointerId!==pid)return;(e.getCoalescedEvents&&mode==='mk'&&e.getCoalescedEvents().length?e.getCoalescedEvents():[e]).forEach(z=>move(pos(z)));});
@@ -255,7 +291,7 @@ function ui(){ $('stage').classList.toggle('mark',mode==='mk');$('mOp').classLis
   document.querySelectorAll('.pen').forEach(b=>b.classList.toggle('on',!erase&&b.dataset.c===col));$('bEr').classList.toggle('on',erase);
   const c=byId(sel),m=S.m.find(m=>m.id===sel),v=c&&VALS[c.k],show=(id,on)=>$(id).style.display=on?'':'none'; show('bNet',c&&c.k==='bb');$('bNet').textContent=net?'隱藏內部連通':'顯示內部連通';show('bRot',c&&c.k!=='wire'&&c.k!=='bb');show('bDn',v);show('bUp',v);show('bDel',c);show('bBig',m);show('bFix',(m&&(!m.f1||!m.f2))||(c&&c.dead));
   if(v){$('bDn').disabled=c.v<=v[0];$('bUp').disabled=c.v>=v[v.length-1];} if(m){$('bBig').textContent=m.s<1.2?'放大電表':'縮小電表';$('bFix').textContent='換保險絲';}else $('bFix').textContent='換新';
-  $('bUndo').disabled=!(mode==='mk'?markUndo:undo).length;$('bClr').disabled=!marks.length;$('bTwo').textContent=S.m.length>1?'一台電表':'兩台電表';$('bVal').textContent=showVal?'隱藏元件數值':'顯示元件數值';$('bTip').textContent=tips?'關閉提示':'開啟提示';$('bRin').textContent='電表內阻：'+(realR?'計入':'忽略（理想電表）'); }
+  $('bUndo').disabled=!(mode==='mk'?markUndo:undo).length;$('bClr').disabled=!marks.length;$('bTwo').textContent=S.m.length>1?'一台電表':'兩台電表';$('bVal').textContent=showVal?'隱藏元件數值':'顯示元件數值';$('bFx').textContent=fxOn?'關閉特效':'開啟特效';$('bQz').classList.toggle('on',!!Z);$('qz').style.display=Z?'flex':'none';$('bEmpty').disabled=!S.c.length&&!marks.length&&!S.m.some(m=>m.pos);$('bTip').textContent=tips?'關閉提示':'開啟提示';$('bRin').textContent='電表內阻：'+(realR?'計入':'忽略（理想電表）'); }
 const act=f=>{snap();f();evaluate(true);};
 $('mOp').onclick=()=>{mode='op';draw();}; $('mMk').onclick=()=>{mode='mk';sel=null;closeMenus();draw();};
 $('bClr').onclick=()=>{markUndo.push(JSON.stringify(marks));marks=[];draw();};
@@ -273,7 +309,8 @@ $('bTwo').onclick=()=>act(()=>{ if(S.m.length>1){S.m.pop();sel=null;} else {cons
 const closeMenus=()=>{$('ex').style.display=$('more').style.display='none';}, menu=id=>{const o=$(id).style.display==='flex';closeMenus();if(!o)$(id).style.display='flex';};
 $('bEx').onclick=()=>menu('ex');$('bMore').onclick=()=>menu('more');
 $('bVal').onclick=()=>{showVal=!showVal;draw();};$('bTip').onclick=()=>{tips=!tips;draw();};$('bRin').onclick=()=>{realR=!realR;evaluate(true);};
-$('bEmpty').onclick=()=>{closeMenus();act(()=>{S.c=[];sel=null;meters(S.m.length);});};
+$('bEmpty').onclick=()=>{closeMenus();fx.fire=null;if(marks.length){markUndo.push(JSON.stringify(marks));marks=[];}act(()=>{S.c=[];sel=null;Z?quizMeters():meters(S.m.length);});toast('已清空，按「上一步」可以復原');};
+$('bFx').onclick=()=>{fxOn=!fxOn;fx.noise={};fx.fire=null;draw();};
 $('bFull').onclick=()=>{closeMenus();const d=document;d.fullscreenElement?d.exitFullscreen():d.documentElement.requestFullscreen&&d.documentElement.requestFullscreen().catch(()=>{});};
 let tt;const toast=s=>{$('toast').textContent=s;$('toast').style.display='block';clearTimeout(tt);tt=setTimeout(()=>$('toast').style.display='none',2600);};
 $('bShot').onclick=()=>{const b=new Promise(r=>cv.toBlob(r,'image/png')); const down=async()=>{const a=document.createElement('a');a.href=URL.createObjectURL(await b);a.download='三用電表截圖.png';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);toast('已存成圖片檔');};
@@ -303,9 +340,62 @@ const EX=[['直流電壓：並聯量 2 kΩ',()=>{meters(1);const e=series();S.m[
  ['麵包板：LED 串聯電阻',()=>{meters(1);add('bb',150,110);add('bat',300,540,0,9);const r=add('res',250,310,0,470);path(310,350,410,370);add('led',470,350);path(240,540,210,410);path(360,540,370,430);path(190,410,190,370);path(530,370,530,430);S.m[0].pos=2;clip(0,0,r,0);clip(0,1,r,1);}],
  ['交流電壓',()=>{meters(1);const a=add('ac',360,330,90,110);S.m[0].pos=13;clip(0,0,a,0);clip(0,1,a,1);}]];
 function load(i){S.c=[];sel=null;EX[i][1]();S.m.forEach(m=>m.pr.forEach(tip));}
-EX.forEach(([n],i)=>{const b=document.createElement('button');b.textContent=n;b.onclick=()=>{closeMenus();act(()=>load(i));};$('ex').append(b);});
+EX.forEach(([n],i)=>{const b=document.createElement('button');b.textContent=n;b.onclick=()=>{closeMenus();Z=null;act(()=>load(i));};$('ex').append(b);});
+// ================= 接線練習 =================
+// 每個元件：[種類, x1,y1, x2,y2]，w 為導線。電池第一端是正極、LED 第一端是陽極、電表第一端是紅探針
+const QZ=[['一個燈泡與開關',[['bat',0,0,0,4],['sw',0,0,6,0],['w',6,0,12,0],['bulb',12,0,12,4],['w',12,4,0,4]]],
+ ['兩顆電池串聯',[['bat',0,0,0,2],['bat',0,2,0,4],['sw',0,0,6,0],['w',6,0,12,0],['bulb',12,0,12,4],['w',12,4,0,4]]],
+ ['兩個燈泡串聯',[['bat',0,0,0,4],['sw',0,0,4,0],['bulb',4,0,8,0],['bulb',8,0,12,0],['w',12,0,12,4],['w',12,4,0,4]]],
+ ['兩個燈泡並聯',[['bat',0,0,0,4],['sw',0,0,6,0],['w',6,0,12,0],['bulb',6,0,6,4],['bulb',12,0,12,4],['w',12,4,6,4],['w',6,4,0,4]]],
+ ['開關只控制一個燈泡',[['bat',0,0,0,4],['w',0,0,6,0],['bulb',6,0,6,4],['sw',6,0,12,0],['bulb',12,0,12,4],['w',12,4,6,4],['w',6,4,0,4]]],
+ ['LED 與電阻串聯',[['bat',0,0,0,4],['sw',0,0,4,0],['res',4,0,8,0],['w',8,0,12,0],['led',12,0,12,4],['w',12,4,0,4]]],
+ ['電阻與並聯燈泡',[['bat',0,0,0,4],['res',0,0,6,0],['w',6,0,12,0],['bulb',6,0,6,4],['bulb',12,0,12,4],['w',12,4,6,4],['w',6,4,0,4]]],
+ ['用電流檔量電流',[['bat',0,0,0,4],['A',0,0,6,0],['w',6,0,12,0],['res',12,0,12,4],['w',12,4,0,4]]],
+ ['用電壓檔量其中一個電阻',[['bat',0,0,0,4],['res',0,0,6,0],['w',6,0,8,0],['res',8,0,8,4],['w',8,0,12,0],['V',12,0,12,4],['w',12,4,8,4],['w',8,4,0,4]]],
+ ['量其中一條支路的電流',[['bat',0,0,0,4],['w',0,0,5,0],['res',5,0,5,4],['A',5,0,12,0],['res',12,0,12,4],['w',12,4,5,4],['w',5,4,0,4]]],
+ ['伏安法：安培計外接',[['bat',0,0,0,4],['A',0,0,6,0],['w',6,0,8,0],['res',8,0,8,4],['w',8,0,12,0],['V',12,0,12,4],['w',12,4,8,4],['w',8,4,0,4]]],
+ ['伏安法：安培計內接',[['bat',0,0,0,4],['w',0,0,4,0],['V',4,0,4,4],['A',4,0,10,0],['w',10,0,12,0],['res',12,0,12,4],['w',12,4,4,4],['w',4,4,0,4]]]];
+const QN={...NAME,A:'電流檔',V:'電壓檔'}, DIRQ={bat:1,led:1,diode:1};
+const qNeed=()=>QZ[Z.i][1].filter(e=>e[0]==='A'||e[0]==='V').length;
+function quizMeters(){ const n=qNeed(); S.m=n>1?[meter(1,762,TOP,1),meter(2,1020,TOP,1)]:[meter(1,1020,TOP,1)]; S.m.forEach((m,i)=>{m.pr[0]={x:730-i*135,y:640,at:null};m.pr[1]={x:665-i*135,y:640,at:null};}); }
+function quiz(i){ Z={i:(i+QZ.length)%QZ.length,msg:'',ok:false}; sel=null; act(()=>{S.c=[];quizMeters();}); }
+function target(){ const key=(x,y)=>x+','+y,p={},f=k=>{p[k]??=k;while(p[k]!==k)k=p[k];return k;}; const L=QZ[Z.i][1]; L.forEach(e=>{const a=f(key(e[1],e[2])),b=f(key(e[3],e[4]));if(e[0]==='w')p[a]=b;}); return L.filter(e=>e[0]!=='w').map(e=>({k:e[0],a:f(key(e[1],e[2])),b:f(key(e[3],e[4]))})); }
+function built(){ const t=topo(false),L=[]; S.c.forEach((c,i)=>{if(c.k!=='wire'&&c.k!=='bb')L.push({k:c.k,a:t.cn[i][0],b:t.cn[i][1],w:t.cn[i][2]});}); const need=qNeed(); let bad=false;
+  S.m.forEach((m,i)=>{const[a,b]=t.mn[i],q=POS[m.pos].m;if(a<0||b<0)return;if(q==='A'||(need&&q==='V'))L.push({k:q,a,b});else if(need)bad=true;});
+  const use=new Map();L.forEach(e=>[e.a,e.b,e.w].forEach(n=>n!=null&&use.set(n,(use.get(n)||0)+1))); // 沒接到任何東西的備用器材不算
+  return {L:L.filter(e=>e.a===e.b||[e.a,e.b,e.w].some(n=>n!=null&&use.get(n)>1)),bad}; }
+// 割集空間的最簡列梯形：兩電路的這個矩陣相同，代表迴路關係相同（串聯的先後順序不影響）
+function cut(L,sg,mod2){ const id=new Map();L.forEach(e=>[e.a,e.b].forEach(n=>{if(!id.has(n))id.set(n,id.size);})); const M=Array.from({length:id.size},()=>new Array(L.length).fill(0)); L.forEach((e,j)=>{if(e.a===e.b)return;M[id.get(e.a)][j]+=sg?sg[j]:1;M[id.get(e.b)][j]-=sg?sg[j]:1;}); if(mod2)M.forEach(r=>r.forEach((x,j)=>r[j]=Math.abs(x)%2));
+  let p=0;for(let j=0;j<L.length&&p<M.length;j++){const q=M.findIndex((r,i)=>i>=p&&Math.abs(r[j])>1e-9);if(q<0)continue;[M[p],M[q]]=[M[q],M[p]];const d=M[p][j];M[p]=M[p].map(x=>x/d);M.forEach((r,i)=>{if(i!==p&&r[j]){const k=r[j];for(let c=0;c<r.length;c++)r[c]=mod2?(r[c]+k*M[p][c])%2:r[c]-k*M[p][c];}});p++;} return M.slice(0,p).map(r=>r.map(x=>Math.round(x)+0).join()).join(';'); }
+function judge(){ const T=target(),{L,bad}=built(); const cnt=A=>A.reduce((o,e)=>(o[e.k]=(o[e.k]||0)+1,o),{}), a=cnt(T),b=cnt(L), less=[],more=[];
+  if(!L.length) return {ok:false,t:'還沒有接好的元件，先從左邊把器材拖出來'};
+  if(bad) return {ok:false,t:'電表的檔位不對，看看圖上是 A 還是 V'};
+  for(const k in {...a,...b}){const d=(a[k]||0)-(b[k]||0);if(d>0)less.push(QN[k]+' ×'+d);if(d<0)more.push(QN[k]+' ×'+-d);}
+  if(less.length||more.length) return {ok:false,t:(less.length?'還沒接上：'+less.join('、'):'')+(less.length&&more.length?'；':'')+(more.length?'多接了：'+more.join('、'):'')};
+  const sh=L.find(e=>e.a===e.b); if(sh) return {ok:false,t:QN[sh.k]+'的兩端被導線直接連在一起了'};
+  T.sort((x,y)=>x.k<y.k?-1:1); const t2=cut(T,null,true), t0=cut(T); let shape=false, res=0; const used=[];
+  const rec=i=>{ if(res===2) return; if(i===T.length){ const P=used.map(j=>L[j]); if(cut(P,null,true)!==t2) return; shape=true; const fr=P.map((e,j)=>DIRQ[e.k]?-1:j).filter(j=>j>=0);
+      for(let m=0;m<1<<fr.length;m++){const sg=P.map(()=>1);fr.forEach((j,q)=>{if(m>>q&1)sg[j]=-1;});if(cut(P,sg)===t0){res=Math.max(res,P.some((e,j)=>(e.k==='A'||e.k==='V')&&sg[j]<0)?1:2);if(res===2)return;}} return; }
+    L.forEach((e,j)=>{if(e.k===T[i].k&&!used.includes(j)){used.push(j);rec(i+1);used.pop();}}); }; rec(0);
+  if(res===2) return {ok:true,t:'接對了！'+(S.c.some(c=>c.k==='sw'&&c.open)?'按一下開關看看':'')};
+  if(res===1) return {ok:true,t:'接對了！但紅、黑探針相反，讀數會是負值'};
+  return {ok:false,t:shape?(b.led?'連接位置對了，但 LED 或電池的方向相反':'連接位置對了，但電池的方向不對'):'元件齊了，但連接方式和電路圖不同'}; }
+$('bQz').onclick=()=>{closeMenus();if(Z)return $('qEnd').onclick();quiz(0);};
+$('qPrev').onclick=()=>quiz(Z.i-1);$('qNext').onclick=()=>quiz(Z.i+1);$('qEnd').onclick=()=>{Z=null;act(()=>{const n=S.m.length;if(!S.m.some(m=>m.pr.some(p=>p.at)))meters(n);});};
+$('qChk').onclick=()=>{const q=judge();Z.msg=q.t;Z.ok=q.ok;if(q.ok&&fxOn)audio(a=>[660,880,1320].forEach((h,i)=>{const o=a.createOscillator(),v=a.createGain();o.frequency.value=h;v.gain.value=.08;o.connect(v).connect(a.destination);o.start(a.currentTime+i*.13);o.stop(a.currentTime+i*.13+.12);}));draw();};
+const qY=()=>TOP+392;
+function drawQuiz(){ const y=qY(),h=644-y; $('qz').style.top=y+6+'px'; rr(762,y,510,h,12,'#f4f2ea',Z.msg?(Z.ok?'#2a9a45':'#d33'):'#8a949e',Z.msg?5:2); txt(`${Z.i+1}. ${QZ[Z.i][0]}`,774,y+26,17,'#222','left','bold');
+  const top=y+56,bh=h-56-40, u=Math.min(bh/4,36), ox=762+255-6*u, oy=top, X=v=>ox+v*u, Y=v=>oy+v*u, ends={};
+  QZ[Z.i][1].forEach(([k,x1,y1,x2,y2])=>{ [[x1,y1],[x2,y2]].forEach(p=>ends[p]=(ends[p]||0)+1); const L=Math.hypot(x2-x1,y2-y1)*u; g.save();g.translate((X(x1)+X(x2))/2,(Y(y1)+Y(y2))/2);g.rotate(Math.atan2(y2-y1,x2-x1)); const K='#222',ld=q=>{ln([[-L/2,0],[-q,0]],K,2.5);ln([[q,0],[L/2,0]],K,2.5);};
+    if(k==='w')ln([[-L/2,0],[L/2,0]],K,2.5); else if(k==='bat'){ld(5);ln([[-5,-15],[-5,15]],K,2.5);ln([[5,-8],[5,8]],K,5);ln([[-18,-13],[-10,-13]],'#c22',2);ln([[-14,-17],[-14,-9]],'#c22',2);}
+    else if(k==='res'){ld(22);ln([[-22,0],[-18,-9],[-11,9],[-4,-9],[4,9],[11,-9],[18,9],[22,0]],K,2.5);} else if(k==='bulb'){ld(13);circ(0,0,13,null,K,2.5);ln([[-9,-9],[9,9]],K,2.5);ln([[9,-9],[-9,9]],K,2.5);}
+    else if(k==='led'){ld(11);g.fillStyle='#c22';g.beginPath();g.moveTo(-11,-11);g.lineTo(-11,11);g.lineTo(9,0);g.fill();ln([[10,-11],[10,11]],K,3);[[0,-14],[8,-12]].forEach(([a,b])=>{ln([[a,b],[a+9,b-9]],'#c22',2);ln([[a+4,b-9],[a+9,b-9],[a+9,b-4]],'#c22',2);});}
+    else if(k==='sw'){ld(16);ln([[-16,0],[13,-13]],K,2.5);circ(-16,0,3,K);circ(16,0,3,K);} else {ld(15);circ(0,0,15,'#fff',k==='A'?'#7a3ab0':'#c22',2.5);g.rotate(-Math.atan2(y2-y1,x2-x1));txt(k,0,1,18,k==='A'?'#7a3ab0':'#c22','center','bold');}
+    g.restore(); });
+  for(const p in ends)if(ends[p]>2){const[a,b]=p.split(',');circ(X(+a),Y(+b),4,'#222');}
+  if(Z.msg){const z=Z.msg.length>24?15:18;txt((Z.ok?'✔ ':'✘ ')+Z.msg,776,y+h-16,z,Z.ok?'#1f7a35':'#c22','left','bold');} }
 // ================= 版面 =================
 function size(){const s=Math.min(innerWidth/1280,innerHeight/720),st=$('stage').style;st.transform=`scale(${s})`;st.left=(innerWidth-1280*s)/2+'px';st.top=(innerHeight-720*s)/2+'px';const d=Math.max(1,Math.min(2,s*(devicePixelRatio||1)));cv.width=Math.round(1280*d);cv.height=Math.round(720*d);draw();}
 addEventListener('resize',size); load(0);evaluate(true);size();
-window.__dmm={get S(){return S;},load:i=>{load(i);evaluate(true);},ev:()=>evaluate(true),out:()=>S.m.map(m=>m.out&&m.out.t+' '+m.out.u),warn:()=>warn.map(w=>w.t),setReal:v=>{realR=v;evaluate(true);},POS};
+window.__dmm={get S(){return S;},load:i=>{load(i);evaluate(true);},ev:()=>evaluate(true),out:()=>S.m.map(m=>m.out&&m.out.t+' '+m.out.u),warn:()=>warn.map(w=>w.t),fx:()=>[Object.keys(fx.noise),!!fx.fire],quiz,judge,QZ,mk,wire,err:()=>S.m.map(m=>m.err),setReal:v=>{realR=v;evaluate(true);},POS};
 </script></body></html>
