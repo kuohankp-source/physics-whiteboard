@@ -120,9 +120,11 @@ function solve(testOn=true){
   return {cur,vm,mn,cn,ser};
 }
 let R=null, warn=[], errK=[], wasShort=false, fxOn=true;
+// 通知外層網頁（自測網站用來提示與記錄），由好變壞的那一刻送一次；本頁自己不使用
+const broke=kind=>dispatchEvent(new CustomEvent('dmm-broken',{detail:{kind}}));
 const isShort=()=>S.c.filter(c=>(c.k==='bat'||c.k==='ac')&&R.cur.get(c)&&R.cur.get(c).rms>.6*c.v/RBAT);
 function evaluate(commit){ let boom=null, fused=new Set(); if(Z)Z.msg=''; for(let n=0;n<8;n++){ R=solve(); if(!commit) break; let hurt=false; boom=boom||isShort()[0];
-    S.m.forEach(m=>{const i=R.cur.get(m);if(!i)return; if(m.hi){if(i.rms>FUSE_10){m.f2=false;hurt=true;fused.add(m);}} else if(POS[m.pos].m==='A'&&i.rms>FUSE_MA){m.f1=false;hurt=true;fused.add(m);const[a,b]=R.mn[S.m.indexOf(m)];S.c.forEach((c,j)=>{const[p,q]=R.cn[j];if((c.k==='bat'||c.k==='ac')&&((a===p&&b===q)||(a===q&&b===p)))boom=boom||c;});}});
+    S.m.forEach(m=>{const i=R.cur.get(m);if(!i)return; if(m.hi){if(i.rms>FUSE_10){if(m.f2)broke('meter');m.f2=false;hurt=true;fused.add(m);}} else if(POS[m.pos].m==='A'&&i.rms>FUSE_MA){if(m.f1)broke('fuse');m.f1=false;hurt=true;fused.add(m);const[a,b]=R.mn[S.m.indexOf(m)];S.c.forEach((c,j)=>{const[p,q]=R.cn[j];if((c.k==='bat'||c.k==='ac')&&((a===p&&b===q)||(a===q&&b===p)))boom=boom||c;});}});
     if(!hurt) S.c.forEach(c=>{if(c.k==='led'&&!c.dead&&R.cur.get(c)&&R.cur.get(c).rms>.06){c.dead=true;hurt=true;}});
     if(!hurt) break; }
   const off=S.m.some(m=>TEST[POS[m.pos].m])?solve(false):R; warn=[];
