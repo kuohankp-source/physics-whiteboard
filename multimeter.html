@@ -41,7 +41,7 @@ const POS=[{m:'O',l:'OFF'},{m:'V',l:'200',fs:200,d:1,k:1,u:'V'},{m:'V',l:'20',fs
  {m:'D',l:'▶|',fs:2,d:3,k:1,u:'V'},{m:'R',l:'200',fs:200,d:1,k:1,u:'Ω'},{m:'R',l:'2k',fs:2,d:3,k:1e-3,u:'kΩ'},{m:'R',l:'20k',fs:20,d:2,k:1e-3,u:'kΩ'},{m:'R',l:'200k',fs:200,d:1,k:1e-3,u:'kΩ'},
  {m:'U',l:'200',fs:200,d:1,k:1,u:'V'},{m:'U',l:'600',fs:600,d:0,k:1,u:'V'}];
 const MC={O:'#fff',V:'#ff8f8f',A:'#d7b3ff',D:'#7fd0ff',R:'#8fe3a8',U:'#ffd36b'}, STEP=360/POS.length;
-const blownM=m=>{const q=POS[m.pos];return q.m==='A'&&(m.hi?!m.f2:!q.hi&&!m.f1);}; // 保險絲燒斷：只有用到它的電流檔黑屏，其他檔位照常
+const blownM=m=>{const q=POS[m.pos];return !m.f2||(q.m==='A'&&!m.hi&&!q.hi&&!m.f1);}; // f1 mA 保險絲：燒斷時只有 mA 檔黑屏。f2：10A 孔沒有保險絲，過載時整台燒毀
 const TEST={R:{e:.5,r:1000},D:{e:2.8,r:1800}}; // 電阻檔、二極體檔由電表自己供電
 const RV=1e6, RBAT=.5, FUSE_MA=.25, FUSE_10=10;
 const VALS={bat:[1.5,3,4.5,6,9,12],ac:[6,12,110],pot:[100,1e3,1e4,1e5],res:[10,47,100,220,470,1e3,2e3,4700,1e4,47e3,1e5,1e6]};
@@ -128,7 +128,7 @@ function evaluate(commit){ let boom=null, fused=new Set(); if(Z)Z.msg=''; for(le
   const off=S.m.some(m=>TEST[POS[m.pos].m])?solve(false):R; warn=[];
   S.m.forEach((m,i)=>{ const q=POS[m.pos], v=R.vm[i], cu=R.cur.get(m), o=off.vm[i], who=S.m.length>1?`電表 ${m.n}：`:''; let x=null, w='', ol=false; m.err='';
     const say=(t,l=2,bad=l===2)=>{if(!w){w=t;warn.push({t:who+t,l});if(bad)m.err=t;}};
-    if(blownM(m)){m.out=null;m.buzz=false;say('保險絲燒斷了，電流檔不能用。點這裡換保險絲');warn[warn.length-1].fix=m.id;return;}
+    if(blownM(m)){m.out=null;m.buzz=false;say(m.f2?'保險絲燒斷了，mA 檔不能用。點這裡換保險絲':'10A 孔沒有保險絲，整台電表燒毀了！點這裡換新電表');warn[warn.length-1].fix=m.id;return;}
     if(q.m==='O'){m.out=null;m.buzz=false;return;}
     if(m.hi&&!q.hi){x=0;say('紅色測試線插在 10A 孔，與旋鈕檔位不符');}
     else if(q.hi&&!m.hi){x=0;say('10A 檔要把紅色測試線插到 10A 孔');}
@@ -199,7 +199,7 @@ function body(c){ // 以元件中心為原點、水平方向
   else if(c.k==='sw'){ g.fillStyle='#101418';g.fillRect(-30,-6,60,12); ln([[-30,0],c.open?[20,-28]:[30,0]],'#e8edf2',6);circ(-30,0,6,'#e8edf2');circ(30,0,6,'#e8edf2'); } }
 const MW=250,MH=385,KX=125,KY=207,JX=[45,125,205],JY=352;
 function drawMeter(m){ g.save();g.translate(m.x,m.y);g.scale(m.s,m.s); if(sel===m.id) rr(-5,-5,MW+10,MH+10,24,null,'#4da3ff',3);
-  rr(0,0,MW,MH,20,'#e0a91b');rr(9,9,MW-18,MH-18,14,'#2a2f36'); rr(20,18,MW-40,68,6,blownM(m)?'#000':m.pos?'#c3d3b9':'#77806f'); if(blownM(m)){rr(...FP,10,'#d32f2f','#fff',2);txt('換保險絲',FP[0]+FP[2]/2,FP[1]+FP[3]/2+1,24,'#fff','center','bold');}
+  rr(0,0,MW,MH,20,'#e0a91b');rr(9,9,MW-18,MH-18,14,'#2a2f36'); rr(20,18,MW-40,68,6,blownM(m)?'#000':m.pos?'#c3d3b9':'#77806f'); if(blownM(m)){rr(...FP,10,'#d32f2f','#fff',2);txt(m.f2?'換保險絲':'換新電表',FP[0]+FP[2]/2,FP[1]+FP[3]/2+1,24,'#fff','center','bold');}
   const o=m.out; if(o){ txt(o.t,186,56,o.t.length>6?42:48,'#17201a','right','bold');txt(o.u,226,63,22,'#17201a','right','bold'); txt(o.ac?'AC':o.dc?'DC':'',27,30,14,'#17201a','left','bold');if(m.buzz)txt('♪',216,34,20,'#17201a'); }
   if(S.m.length>1){rr(24,64,22,18,4,'#17201a');txt(m.n,35,74,14,'#fff','center','bold');}
   // 檔位
@@ -207,7 +207,7 @@ function drawMeter(m){ g.save();g.translate(m.x,m.y);g.scale(m.s,m.s); if(sel===
   POS.forEach((q,i)=>{const h=(i*STEP-90)*RAD;circ(KX+Math.cos(h)*56,KY+Math.sin(h)*56,2.5,MC[q.m]);if(i===m.pos){g.save();g.translate(KX+Math.cos(h)*74,KY+Math.sin(h)*74);rr(-17,-10,34,20,5,MC[q.m]);g.restore();}
     const px=KX+Math.cos(h)*74,py=KY+Math.sin(h)*74+1,cc=i===m.pos?'#111':MC[q.m]; if(q.m==='D'){g.fillStyle=cc;g.beginPath();g.moveTo(px-8,py-6);g.lineTo(px-8,py+6);g.lineTo(px+4,py);g.fill();ln([[px+5,py-6],[px+5,py+6]],cc,2.5);} else txt(q.l,px,py,13,cc,'center','bold');});
   circ(KX,KY,50,'#11151a','#59636e',2.5); g.save();g.translate(KX,KY);g.rotate((m.ka??m.pos*STEP)*RAD);rr(-11,-46,22,92,10,'#56616d');rr(-2.5,-43,5,24,2,'#fff');g.restore();
-  ['10A','COM','VΩmA'].forEach((t,i)=>{txt(t,JX[i],JY-26,13,'#e8edf2','center','bold');circ(JX[i],JY,14,['#777','#111','#d22'][i],'#ddd',2.5);}); g.restore(); }
+  ['10A','COM','VΩmA'].forEach((t,i)=>{txt(t,JX[i],JY-26,13,'#e8edf2','center','bold');circ(JX[i],JY,14,['#777','#111','#d22'][i],'#ddd',2.5);}); txt('無保險絲',JX[0],JY-41,11,'#ffb3ad','center','bold'); g.restore(); }
 const jack=(m,b)=>({x:m.x+(b?JX[1]:m.hi?JX[0]:JX[2])*m.s,y:m.y+JY*m.s});
 const PL=78; // 探針握把長度
 function handle(m,b){ const p=tip(m.pr[b]), j=jack(m,b); let a=Math.atan2(j.y-p.y,j.x-p.x); const base=Math.cos(a)>=0?0:Math.PI; a=base+(b?1:-1)*(m.n===2?.42:.85)*(base?-1:1); if(!p.at) a=(b?-.5:-.5)*Math.PI+(b?.25:-.25);
@@ -282,7 +282,7 @@ function end(cancel){ if(!A) return; const a=A;A=null;hint=null; if(a.t==='ink')
       else{const ex=a.ends.map(e=>e[0].id),q=snapT(w.p[i],24,ex)||snapW(w.p[i],18,ex),z=q?{x:q.x,y:q.y}:{x:Math.round(w.p[i].x/10)*10,y:Math.round(w.p[i].y/10)*10};if(q&&q.f!=null)split(q.c,q);a.ends.forEach(([w,i])=>w.p[i]={...z});S.c=S.c.filter(c=>c.k!=='wire'||!near(c.p[0],c.p[1]));}}
     else if(a.t==='wire')a.c.p=a.c.p.map(p=>({x:Math.round(p.x/10)*10,y:Math.round(p.y/10)*10})); }
   S.m.forEach(m=>delete m.ka); const now=JSON.stringify(S); if(bare(a.old)!==bare(now)){undo.push(a.old);if(undo.length>80)undo.shift();} evaluate(true); }
-const newFuse=m=>{m.f1=m.f2=true;delete fx.noise[m.id];toast('已換新保險絲');};
+const newFuse=m=>{const dead=!m.f2;m.f1=m.f2=true;if(dead){m.pos=0;m.hi=false;}delete fx.noise[m.id];toast(dead?'已換一台新電表，旋鈕在 OFF':'已換新保險絲');};
 const bare=s=>s.replace(/"f[12]":(true|false),?/g,'').replace(/"(out|buzz|ka|err)":(\{[^}]*\}|[^,}]*),?/g,'');
 let pid=null;
 cv.addEventListener('pointerdown',e=>{e.preventDefault();if(pid!=null&&!e.isPrimary)return;if(e.button)return;if(A)end(true);pid=e.pointerId;try{cv.setPointerCapture(pid);}catch(_){}begin(pos(e));});
@@ -298,7 +298,7 @@ function rub(m){marks=marks.filter(s=>!s.p.some((q,i)=>segD(m,{x:q[0],y:q[1]},s.
 function ui(){ $('stage').classList.toggle('mark',mode==='mk');$('mOp').classList.toggle('on',mode==='op');$('mMk').classList.toggle('on',mode==='mk');$('gSel').style.display=mode==='op'?'':'none';$('gPen').style.display=mode==='mk'?'':'none';
   document.querySelectorAll('.pen').forEach(b=>b.classList.toggle('on',!erase&&b.dataset.c===col));$('bEr').classList.toggle('on',erase);
   const c=byId(sel),m=S.m.find(m=>m.id===sel),v=c&&VALS[c.k],show=(id,on)=>$(id).style.display=on?'':'none'; show('bNet',c&&c.k==='bb');$('bNet').textContent=net?'隱藏內部連通':'顯示內部連通';show('bRot',c&&c.k!=='wire'&&c.k!=='bb');show('bDn',v);show('bUp',v);show('bDel',c);show('bBig',m);show('bFix',(m&&(!m.f1||!m.f2))||(c&&c.dead));
-  if(v){$('bDn').disabled=c.v<=v[0];$('bUp').disabled=c.v>=v[v.length-1];} if(m){$('bBig').textContent=m.s<1.2?'放大電表':'縮小電表';$('bFix').textContent='換保險絲';}else $('bFix').textContent='換新';
+  if(v){$('bDn').disabled=c.v<=v[0];$('bUp').disabled=c.v>=v[v.length-1];} if(m){$('bBig').textContent=m.s<1.2?'放大電表':'縮小電表';$('bFix').textContent=m.f2?'換保險絲':'換新電表';}else $('bFix').textContent='換新';
   $('bUndo').disabled=!(mode==='mk'?markUndo:undo).length;$('bClr').disabled=!marks.length;$('bTwo').textContent=S.m.length>1?'一台電表':'兩台電表';$('bVal').textContent=showVal?'隱藏元件數值':'顯示元件數值';$('bFx').textContent=fxOn?'關閉特效':'開啟特效';$('bQz').classList.toggle('on',!!Z);$('qz').style.display=Z?'flex':'none';$('bEmpty').disabled=!S.c.length&&!marks.length&&!S.m.some(m=>m.pos);$('bTip').textContent=tips?'關閉提示':'開啟提示';$('bRin').textContent='電表內阻：'+(realR?'計入':'忽略（理想電表）'); }
 const act=f=>{snap();f();evaluate(true);};
 $('mOp').onclick=()=>{mode='op';draw();}; $('mMk').onclick=()=>{mode='mk';sel=null;closeMenus();draw();};
