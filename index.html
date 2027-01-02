@@ -177,6 +177,7 @@ input[type=file]{display:none}
 <div class="pop sub" id="sub-ins">
   <label>插入圖片<input type="file" id="imgIn"></label>
   <label>插入影片／HTML 動畫<input type="file" id="mediaIn"></label>
+  <button id="dmmIn">插入三用電表</button>
   <label>匯入 PDF 講義<input type="file" id="pdfIn"></label>
   <button data-m="invert">選取的圖片反白（黑底白字）</button>
   <button data-m="lib">物理物體圖庫</button>
@@ -1295,7 +1296,9 @@ async function mediaPoster(kind,u8,mime,name){
   x.fillStyle='rgba(0,0,0,.6)'; x.fillRect(0,H-fs*1.8,W,fs*1.8); x.fillStyle='#fff'; x.fillText('▶ '+name,fs*.6,H-fs*.55,W-fs*1.2);
   return c;
 }
-$('mediaIn').onchange=async e=>{const f=e.target.files[0];e.target.value='';closePops();if(!f)return;
+$('mediaIn').onchange=e=>{const f=e.target.files[0];e.target.value='';closePops();if(f)return insertMedia(f);};
+$('dmmIn').onclick=async()=>{closePops();try{const r=await fetch('multimeter.html');if(!r.ok)throw 0;await insertMedia(new File([await r.blob()],'三用電表.html',{type:'text/html'}),[1480,832]);}catch(_){msg('找不到三用電表檔案，請連網更新後再試',3500);}};
+async function insertMedia(f,box){
   const n=f.name.toLowerCase(); let kind=null;
   if(/\.(mp4|m4v|webm|mov|ogv|3gp)$/.test(n)||/^video\//.test(f.type)) kind='video';
   else if(/\.html?$/.test(n)||f.type==='text/html') kind='html';
@@ -1306,10 +1309,10 @@ $('mediaIn').onchange=async e=>{const f=e.target.files[0];e.target.value='';clos
     const entry=`customwb/media/${uuid()}${ext}`; doc.entries.set(entry,stored(entry,u8)); idbPut('img:'+entry,u8);
     const c=await mediaPoster(kind,u8,f.type,f.name); const src=await addPngEntry(await canvasPng(c));
     (doc.extra.media||(doc.extra.media={}))[src]={entry,kind,name:f.name,mime:f.type||''};
-    const k=Math.min(1,1200/c.width,700/c.height), w=c.width*k, h=c.height*k;
+    const k=Math.min(1,1200/c.width,700/c.height), w=box?box[0]:c.width*k, h=box?box[1]:c.height*k;
     const el=imgEl(src,(1920-w)/2,(1080-h)/2-40,w,h); actAdd([el]); setTool('select'); sel=[el]; draw();
     msg(f.size>80e6?'已插入。影片很大，存檔會比較慢':'已插入。選取後按「▶ 播放」',3500);
-  }catch(err){msg('插入失敗：'+err.message,4000);}};
+  }catch(err){msg('插入失敗：'+err.message,4000);}}
 // ---------- 截圖／貼上 ----------
 function viewCenter(){return [(960-view.x)/view.s,(540-view.y)/view.s];}
 function keyOutBg(c,bg,tol){ // 底色 → 透明；邊緣（差距在 tol～2tol）逐漸變透明，避免字邊留下底色的毛邊

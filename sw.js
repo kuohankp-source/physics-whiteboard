@@ -1,7 +1,7 @@
 // Service worker：快取程式主體，沒有網路也能開啟
 importScripts('version.js');
 const CACHE = 'wb-' + self.APP_VERSION;
-const SHELL = ['./', 'index.html', 'pwa.js', 'perf.js', 'version.js', 'manifest.webmanifest',
+const SHELL = ['./', 'index.html', 'pwa.js', 'perf.js', 'version.js', 'multimeter.html', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png',
   'pdfjs/pdf.min.js', 'pdfjs/pdf.worker.min.js'];
 
@@ -19,7 +19,7 @@ self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
   if (req.mode === 'navigate') {
-    e.respondWith(caches.open(CACHE).then(c => c.match('index.html')).then(r => r || fetch(req)));
+    e.respondWith(caches.open(CACHE).then(c => c.match(/\/multimeter\.html$/.test(new URL(req.url).pathname) ? 'multimeter.html' : 'index.html')).then(r => r || fetch(req)));
     return;
   }
   e.respondWith(caches.match(req, { ignoreSearch: true }).then(r => r || fetch(req)));
